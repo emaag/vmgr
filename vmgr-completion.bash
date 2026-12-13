@@ -57,6 +57,7 @@ _vmgr_completion() {
         --cover-width
         --music-pattern
         --plan-file
+        --no-hash
         --tasks
         --wait
         --attempts

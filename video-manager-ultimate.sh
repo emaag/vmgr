@@ -177,6 +177,8 @@ ${COLOR_BOLD}MUSIC OPTIONS:${COLOR_RESET}
     --apply                 Move the files (default is report only; honors --dry-run)
 
 ${COLOR_BOLD}OFFLINE PLANS (for a drive that keeps dropping):${COLOR_RESET}
+    --no-hash               catalog: skip file hashes (much faster on a network drive; tags
+                            and plans do not need them, only duplicate detection does)
     --tasks <list>          What auto does after cataloging (default music)
     --wait <secs>           How long auto waits for the drive (default 0)
     --attempts <n>          Resume tries after a drop within one run (default 3)
@@ -510,6 +512,10 @@ parse_arguments() {
                     log_error "--music-pattern needs a pattern such as '{artist}/{album}/{track} - {title}'"
                     exit 1
                 fi
+                ;;
+            --no-hash)
+                CATALOG_INCLUDE_HASH=false
+                shift
                 ;;
             --tasks)
                 shift
