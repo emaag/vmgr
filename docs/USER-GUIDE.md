@@ -398,6 +398,40 @@ catalog, so after renaming or flattening, rescan the drive.
 
 ---
 
+### 9. Music Organization and Offline Plans
+
+**Tags in the catalog.** `vmgr catalog <folder>` records each audio file's artist, album artist, album, title, track, disc, year, genre and bit rate (mp3, flac, m4a, ogg, opus and the rest, read with ffprobe). `catalog-search` matches artist, album and title, ignores accents (`bjork` finds Björk), and works for drives that are unplugged.
+
+**Organize by tags.** `vmgr music <folder>` shows where every file would go; nothing moves until you add `--apply`. The default layout is `Artist/Album/NN - Title.ext`; change it with `--music-pattern` (placeholders `{albumartist} {artist} {album} {title} {track} {disc} {year} {genre}`, `/` starts a folder) and build the library somewhere else with `--music-dest`.
+
+- A folder whose tracks have different artists and no album artist becomes **Various Artists**.
+- Multi-disc albums get `D-NN` track numbers (`2-01 - Title`).
+- Files with no tags are left where they are and counted in the summary.
+- A name that is already taken is reported and never overwritten.
+- `folder.jpg` / `cover.jpg` move with their album; folders emptied by the move are removed.
+- Every move is recorded: Utilities > Undo Last Operation (or `--undo-organize`) puts them back.
+
+**A drive that keeps dropping (NAS).** Catalog it while it is connected, then do the thinking offline:
+
+```bash
+vmgr catalog /mnt/nas/Music                    # while connected
+vmgr music-plan  /mnt/nas/Music --plan-file music.plan    # works with the drive disconnected
+vmgr rename-plan /mnt/nas/Videos               # video rename from the catalog (current --pattern)
+vmgr flatten-plan /mnt/nas/Videos              # videos below the folder move up into it
+vmgr plan-apply music.plan                     # when the drive is back
+```
+
+A plan is a plain text file (`source<TAB>destination`, relative to the roots in its header) you can read or edit. `plan-apply` skips moves that already happened, refuses to start if the drive is not there, and if the drive vanishes mid-run it stops and says how many are left; run the same command again to resume. `--dry-run` previews. Plans reflect the catalog, so rescan after changing files on the drive directly.
+
+**Fully automatic.** `vmgr auto <folder> --tasks music,rename,flatten` does all of it unattended: finishes any plan an earlier run left, waits for the drive (`--wait <secs>`), catalogs, plans and applies each task, resumes after a drop (`--attempts <n>`), and catalogs again. Exit code `0` = done, `2` = drive offline or work left pending (just run it again). Only one run happens at a time. Plans are kept in `~/.video-manager-logs/plans/pending` until they finish, then move to `done`.
+
+```bash
+# every 30 minutes, wait up to 10 minutes for the NAS (crontab -e)
+*/30 * * * * vmgr auto /mnt/nas/Music --tasks music --wait 600 >> ~/vmgr-auto.log 2>&1
+```
+
+The same actions are in the main menu under **M, Music & Offline Plans**.
+
 ## Interactive Menu Guide
 
 ### Main Menu

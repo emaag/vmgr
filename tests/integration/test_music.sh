@@ -11,6 +11,7 @@ load_module_under_test "theme.sh"
 load_module_under_test "organize.sh"
 load_module_under_test "music.sh"
 load_module_under_test "plan.sh"
+load_module_under_test "auto.sh"
 load_module_under_test "catalog.sh"
 source "$LIB_DIR/logging.sh"
 LOG_FILE=/dev/null
@@ -236,5 +237,94 @@ test_video_flatten_plan_handles_name_clashes() {
     plan_apply "$plan" >/dev/null 2>&1
     assert_file_exists "$LIB/v/x (2).mp4" "flatten plan: applied"
     assert_file_exists "$LIB/v/sub" "flatten plan: subfolder left in place"
+    _teardown
+}
+
+# ── auto: the unattended pipeline ─────────────────────────────────────────────
+
+_auto_setup() {
+    _setup
+    PLAN_DIR="$TEST_TMPDIR/plans"; AUTO_TASKS=music; AUTO_WAIT=0; AUTO_ATTEMPTS=2
+    CATALOG_DB="$TEST_TMPDIR/catalog.json"; CATALOG_DRIVES_DB="$TEST_TMPDIR/drives.json"
+    CATALOG_VIDEOS=true; CATALOG_IMAGES=true; CATALOG_AUDIO=true
+    CATALOG_INCLUDE_METADATA=true; CATALOG_INCLUDE_HASH=false; CATALOG_OFFLINE_RETENTION=90
+    MP="$(cd "$LIB" && pwd -P)"
+    catalog_mount_point() { echo "$MP"; }
+}
+
+test_auto_catalogs_plans_applies_and_archives_the_plan() {
+    _auto_setup
+    auto_run "$LIB" >/dev/null 2>&1; local rc=$?
+    assert_equals "0" "$rc" "auto: succeeds"
+    assert_file_exists "$LIB/Bjork/Debut/01 - Human Behaviour.mp3" "auto: files organized"
+    assert_equals "1" "$(ls "$PLAN_DIR/done" | wc -l | tr -d ' ')" "auto: finished plan archived"
+    assert_equals "0" "$(ls "$PLAN_DIR/pending" | wc -l | tr -d ' ')" "auto: nothing left pending"
+    local out; out=$(search_catalog "venus" all 2>&1 | _strip)
+    assert_contains "Venus as a Boy" "$out" "auto: catalog refreshed after the moves"
+    out=$(auto_run "$LIB" 2>&1 | _strip)
+    assert_contains "nothing to do" "$out" "auto: a second run finds nothing"
+    assert_equals "1" "$(ls "$PLAN_DIR/done" | wc -l | tr -d ' ')" "auto: no empty plan archived"
+    _teardown
+}
+
+test_auto_offline_drive_exits_2_and_does_nothing() {
+    _auto_setup
+    mv "$LIB" "$TEST_TMPDIR/away"
+    auto_run "$LIB" >/dev/null 2>&1; local rc=$?
+    assert_equals "2" "$rc" "auto: offline drive returns 2"
+    _teardown
+}
+
+test_auto_resumes_a_pending_plan_from_an_earlier_run() {
+    _auto_setup
+    catalog_drive "$LIB" >/dev/null 2>&1
+    mkdir -p "$PLAN_DIR/pending"
+    music_plan "$LIB" "$PLAN_DIR/pending/music-old.plan" >/dev/null 2>&1
+    AUTO_TASKS=""                                         # only the resume step
+    auto_run "$LIB" >/dev/null 2>&1; local rc=$?
+    assert_equals "0" "$rc" "auto: resume succeeds"
+    assert_file_exists "$LIB/Bjork/Debut/02 - Venus as a Boy.mp3" "auto: pending plan applied"
+    assert_file_exists "$PLAN_DIR/done/music-old.plan" "auto: and archived"
+    _teardown
+}
+
+test_auto_dry_run_plans_but_moves_nothing() {
+    _auto_setup
+    catalog_drive "$LIB" >/dev/null 2>&1      # a dry run plans from the existing catalog
+    DRY_RUN=true
+    auto_run "$LIB" >/dev/null 2>&1
+    assert_file_exists "$LIB/dl/a/1.mp3" "auto --dry-run: nothing moved"
+    assert_equals "1" "$(ls "$PLAN_DIR/pending" | wc -l | tr -d ' ')" "auto --dry-run: plan left for review"
+    _teardown
+}
+
+test_auto_one_run_at_a_time() {
+    _auto_setup
+    mkdir -p "$PLAN_DIR/auto.lock"; echo $$ > "$PLAN_DIR/auto.lock/pid"
+    local out; out=$(auto_run "$LIB" 2>&1 | _strip)
+    assert_contains "already in progress" "$out" "auto: refuses a second concurrent run"
+    assert_file_exists "$LIB/dl/a/1.mp3" "auto: and does nothing"
+    _teardown
+}
+
+# ── accent-insensitive search ────────────────────────────────────────────────
+
+test_catalog_search_ignores_accents() {
+    _setup
+    _mk "$LIB/acc/x.mp3" artist="Björk" album="Vespertine" title="Hidden Place"
+    _mk "$LIB/acc/y.mp3" artist="Mötley Crüe" album="Dr. Feelgood" title="Kickstart My Heart"
+    _mk "$LIB/acc/z.mp3" artist="Beyoncé" album="Lemonade" title="Formation"
+    CATALOG_DB="$TEST_TMPDIR/catalog.json"; CATALOG_DRIVES_DB="$TEST_TMPDIR/drives.json"
+    CATALOG_VIDEOS=true; CATALOG_IMAGES=true; CATALOG_AUDIO=true
+    CATALOG_INCLUDE_METADATA=true; CATALOG_INCLUDE_HASH=false; CATALOG_OFFLINE_RETENTION=90
+    MP="$(cd "$LIB" && pwd -P)"; catalog_mount_point() { echo "$MP"; }
+    catalog_drive "$LIB" >/dev/null 2>&1
+    local out
+    out=$(search_catalog "bjork" all 2>&1 | _strip);          assert_contains "Hidden Place" "$out" "search: bjork finds Björk"
+    out=$(search_catalog "BJÖRK" all 2>&1 | _strip);          assert_contains "Hidden Place" "$out" "search: accented, upper-case query"
+    out=$(search_catalog "motley crue" all 2>&1 | _strip);    assert_contains "Kickstart" "$out" "search: Mötley Crüe"
+    out=$(search_catalog "beyonce" all 2>&1 | _strip);        assert_contains "Formation" "$out" "search: Beyoncé"
+    out=$(search_catalog "dr. feelgood" all 2>&1 | _strip);   assert_contains "1 match" "$out" "search: punctuation in the term"
+    out=$(search_catalog "AC/DC" all 2>&1 | _strip);          assert_contains "Thunderstruck" "$out" "search: slash in the term"
     _teardown
 }

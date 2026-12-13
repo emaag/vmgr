@@ -67,6 +67,7 @@ show_main_menu() {
     ui_item 7 "Reddit Downloader"    "Images from a subreddit"
     ui_item 8 "Cover Art Check"      "Find folders missing folder.jpg"
     ui_item 9 "Junk Cleanup"         ".nfo, .url and other leftovers"
+    ui_item M "Music & Offline Plans" "Organize by tags, plan for a dropping drive"
     echo ""
     ui_item Q "Quit" "" back
     ui_prompt "Choose"
@@ -249,6 +250,132 @@ show_junk_menu() {
     echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
+}
+
+show_music_menu() {
+    show_header
+
+    ui_title "MUSIC & OFFLINE PLANS"
+    ui_section "Drive connected"
+    ui_item 1 "Report music organization" "Where each file would go; nothing changes"
+    ui_item 2 "Organize music now" "Move files by their tags (Undo restores)"
+    echo ""
+    ui_section "Drive offline or dropping (uses the catalog)"
+    ui_item 3 "Plan music"            "Write a plan from the catalog"
+    ui_item 4 "Plan video rename"     "Current rename pattern"
+    ui_item 5 "Plan video flatten"    "Move videos up into the folder"
+    ui_item 6 "Apply a plan"          "Run or resume a plan file"
+    ui_item 7 "Run everything (auto)" "Catalog, plan, apply, resume"
+    echo ""
+    ui_section "Settings"
+    ui_item 8 "Music layout" "${MUSIC_PATTERN}"
+    ui_item 9 "Library destination" "${MUSIC_DEST:-same folder}"
+    echo ""
+    ui_item B "Back to Main Menu" "" back
+    ui_prompt
+}
+
+# Ask for a folder by typing it: the drive may be offline, so it cannot be browsed.
+_music_ask_path() {
+    MUSIC_MENU_PATH=""
+    echo ""
+    ui_ask MUSIC_MENU_PATH "Folder (it may be offline for plans)"
+    MUSIC_MENU_PATH="${MUSIC_MENU_PATH/#\~/$HOME}"
+    [[ -n "$MUSIC_MENU_PATH" ]]
+}
+
+_music_plan_file() {
+    echo "${PLAN_DIR:-$HOME/.video-manager-logs/plans}/pending/$1-$(date +%Y%m%d-%H%M%S).plan"
+}
+
+_handle_music_choice() {
+    local choice="$1" pf
+    case "$choice" in
+        1)
+            if get_directory_input; then
+                start_operation "Organize Music (report)"
+                music_organize "$TARGET_FOLDER" false
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        2)
+            if get_directory_input; then
+                start_operation "Organize Music"
+                music_organize "$TARGET_FOLDER" false
+                echo ""
+                if ui_confirm "Move these files?"; then
+                    music_organize "$TARGET_FOLDER" true >/dev/null
+                    log_success "Done. Utilities > Undo Last Operation puts them back."
+                else
+                    log_warning "Operation cancelled"
+                fi
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        3|4|5)
+            if _music_ask_path; then
+                case "$choice" in
+                    3) pf="$(_music_plan_file music)"; start_operation "Plan Music"; music_plan "$MUSIC_MENU_PATH" "$pf" ;;
+                    4) pf="$(_music_plan_file rename)"; start_operation "Plan Rename"; plan_video_rename "$MUSIC_MENU_PATH" "$pf" ;;
+                    5) pf="$(_music_plan_file flatten)"; start_operation "Plan Flatten"; plan_video_flatten "$MUSIC_MENU_PATH" "$pf" ;;
+                esac
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        6)
+            local -a found=()
+            shopt -s nullglob
+            found=("${PLAN_DIR:-$HOME/.video-manager-logs/plans}"/pending/*.plan)
+            shopt -u nullglob
+            echo ""
+            (( ${#found[@]} )) && { echo "  Pending plans:"; printf '    %s\n' "${found[@]}"; echo ""; }
+            ui_ask MUSIC_MENU_PATH "Plan file"
+            if [[ -n "$MUSIC_MENU_PATH" ]]; then
+                start_operation "Apply Plan"
+                plan_apply "${MUSIC_MENU_PATH/#\~/$HOME}"
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        7)
+            if _music_ask_path; then
+                echo ""
+                ui_ask AUTO_TASKS "Tasks, comma-separated: music,rename,flatten (now: $AUTO_TASKS)"
+                [[ -n "$AUTO_TASKS" ]] || AUTO_TASKS=music
+                start_operation "Auto: $(basename "$MUSIC_MENU_PATH")"
+                auto_run "$MUSIC_MENU_PATH"
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        8)
+            echo ""
+            echo "  Use {albumartist} {artist} {album} {title} {track} {disc} {year} {genre}; / starts a folder"
+            local newpat=""
+            ui_ask newpat "Layout (Enter keeps: $MUSIC_PATTERN)"
+            [[ "$newpat" == *"{"* ]] && MUSIC_PATTERN="$newpat"
+            return 0
+            ;;
+        9)
+            echo ""
+            ui_ask MUSIC_DEST "Build the library in this folder (empty = same folder; now: ${MUSIC_DEST:-same folder})"
+            return 0
+            ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+handle_music() {
+    run_menu_loop show_music_menu _handle_music_choice false
 }
 
 show_covers_menu() {
@@ -1861,6 +1988,10 @@ _handle_main_menu_choice() {
             ;;
         9)
             handle_junk
+            return 0
+            ;;
+        m|M)
+            handle_music
             return 0
             ;;
         q|Q)

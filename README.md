@@ -231,6 +231,9 @@ vmgr music ~/Music --apply               # move them (Undo restores)
 vmgr music-plan /mnt/nas/Music --plan-file music.plan
 vmgr rename-plan /mnt/nas/Videos         # same for video rename / flatten-plan
 vmgr plan-apply music.plan               # run again after a drop to resume
+
+# or all of it, unattended (cron-friendly; exit 2 = drive offline / work pending)
+vmgr auto /mnt/nas/Music --tasks music,rename --wait 600
 ```
 
 Options: `--music-pattern '{artist}/{year} - {album}/{track} - {title}'`, `--music-dest <dir>`, `--plan-file <file>`.

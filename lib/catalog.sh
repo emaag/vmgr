@@ -839,6 +839,31 @@ _catalog_parse_age() {
         printf "%d\n", s * m }'
 }
 
+# Accent folding for search: "bjork" finds "Björk". _CAT_FOLD_FROM/_TO are parallel
+# lists of accented letters and their plain forms; jq folds both sides with them and
+# the grep pre-filter turns each plain letter of the term into a class of its variants.
+_CAT_FOLD_FROM="ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžøØđĐłŁı"
+_CAT_FOLD_TO="aaaaaaceeeeiiiinooooouuuuyaaaaaaceeeeiiiinooooouuuuyyaaaaaaccccccccddeeeeeeeeeegggggggghhiiiiiiiiijjkkllllllnnnnnnoooooorrrrrrssssssssttttuuuuuuuuuuuuwwyyyzzzzzzooddlli"
+
+# Regex (for grep -iE) matching a term and its accented spellings. Characters that
+# are not letters or digits are escaped.
+_catalog_fold_regex() {
+    local term="$1" out="" c i from to j
+    from="$_CAT_FOLD_FROM"; to="$_CAT_FOLD_TO"
+    for (( i = 0; i < ${#term}; i++ )); do
+        c="${term:i:1}"
+        if [[ "$c" =~ [A-Za-z] ]]; then
+            local lc="${c,,}" cls="$c"
+            for (( j = 0; j < ${#to}; j++ )); do
+                [[ "${to:j:1}" == "$lc" ]] && cls+="${from:j:1}"
+            done
+            out+="[$cls]"
+        elif [[ "$c" =~ [0-9] ]]; then out+="$c"
+        else out+="\\$c"; fi
+    done
+    printf '%s' "$out"
+}
+
 # Search the catalog by name, hash, resolution, camera or audio tag (artist,
 # album, title), optionally narrowed by
 # CATALOG_FILTER_MIN_SIZE / _MAX_SIZE (bytes), _NEWER_DAYS / _OLDER_DAYS (by file
@@ -874,13 +899,16 @@ search_catalog() {
     if [[ -z "$term" || "$term" == *\"* || "$term" == *\\* ]]; then
         grep '^{"video_id"' "$CATALOG_DB" | sed 's/,$//' > "$cand"
     else
-        grep -iF -- "$term" "$CATALOG_DB" | grep '^{"video_id"' | sed 's/,$//' > "$cand"
+        grep -iE -- "$(_catalog_fold_regex "$term")" "$CATALOG_DB" | grep '^{"video_id"' | sed 's/,$//' > "$cand"
     fi
-    jq -r -s --arg t "$term" --arg mt "$media_filter" --argjson limit "$CATALOG_SEARCH_LIMIT" \
+    jq -r -s --arg t "$term" --arg ff "$_CAT_FOLD_FROM" --arg ft "$_CAT_FOLD_TO" --arg mt "$media_filter" --argjson limit "$CATALOG_SEARCH_LIMIT" \
           --argjson online "$online_json" --slurpfile drives "$CATALOG_DRIVES_DB" \
           --argjson minsz "$f_min_size" --argjson maxsz "$f_max_size" --argjson newer "$f_newer" --argjson older "$f_older" \
           --argjson mindur "$f_min_dur" --argjson maxdur "$f_max_dur" '
-        ($t | ascii_downcase) as $q
+        ($ff | explode) as $fa | ($ft | explode) as $fb
+        | def fold: ascii_downcase | explode
+            | map(. as $c | ($fa | index([$c])) as $i | if $i == null then $c else $fb[$i] end) | implode;
+        ($t | fold) as $q
         | now as $now
         | ($drives[0].drives | map({(.drive_id): .drive_label}) | add // {}) as $labels
         | [.[]
@@ -891,14 +919,14 @@ search_catalog() {
            | select($older == null or (.mtime // 0) <= ($now - $older * 86400))
            | select($mindur == null or ((.duration // -1) >= $mindur))
            | select($maxdur == null or (.duration != null and .duration <= $maxdur))
-           | select($q == "" or ((.relative_path | ascii_downcase) | contains($q))
+           | select($q == "" or ((.relative_path | fold) | contains($q))
                     or (($q | test("^[0-9a-f]{6,}$")) and ((.hash // "") | startswith($q)))
                     or ((.resolution // "") == $q) or ((.dimensions // "") == $q)
-                    or ((.camera // "" | ascii_downcase) | contains($q))
-                    or ((.artist // "" | ascii_downcase) | contains($q))
-                    or ((.album_artist // "" | ascii_downcase) | contains($q))
-                    or ((.album // "" | ascii_downcase) | contains($q))
-                    or ((.title // "" | ascii_downcase) | contains($q)))]
+                    or ((.camera // "" | fold) | contains($q))
+                    or ((.artist // "" | fold) | contains($q))
+                    or ((.album_artist // "" | fold) | contains($q))
+                    or ((.album // "" | fold) | contains($q))
+                    or ((.title // "" | fold) | contains($q)))]
         | sort_by(.relative_path | ascii_downcase) as $all
         | ("TOTAL\u001f" + ($all | length | tostring)),
           ($all[:$limit][] | [($labels[.drive_id] // "unknown"),
