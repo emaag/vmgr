@@ -73,30 +73,48 @@ music_read_tags() {
 # Make one tag value safe as a file or folder name: characters that are
 # illegal on common filesystems become "-", runs of spaces collapse, leading
 # and trailing dots/spaces go. Prints the result ("" when nothing is left).
-_music_clean_name() {
+_music_clean_name() { _music_clean "$1"; printf '%s' "$MUSIC_CLEAN"; }
+
+# Same, but leaves the result in MUSIC_CLEAN: no subshell, which matters when this
+# runs a dozen times per file over tens of thousands of files.
+MUSIC_CLEAN=""
+_music_clean() {
     local s="$1"
     s="${s//[\/\\:*?\"<>|]/-}"
     s="${s//[[:cntrl:]]/}"
     while [[ "$s" == *"  "* ]]; do s="${s//  / }"; done
     s="${s#"${s%%[![:space:].]*}"}"; s="${s%"${s##*[![:space:].]}"}"
-    printf '%s' "${s:0:100}"
+    MUSIC_CLEAN="${s:0:100}"
+}
+
+# True when a tag looks like text decoded the wrong way (a UTF-16 byte-order mark read
+# as Latin-1, "ÿþ...", or the replacement character). Such a value would make a junk
+# folder name, so the file is skipped and reported instead. Compared as raw bytes so
+# it works in any locale.
+_music_suspect() {
+    [[ "$1" == $'\xc3\xbf'* || "$1" == $'\xc3\xbe'* || "$1" == *$'\xef\xbf\xbd'* ]]
 }
 
 # Expand MUSIC_PATTERN for one file. Uses the MUSIC_* fields plus the album
 # artist/disc decisions made by the caller.
 # Args: file extension, album artist to use, whether the album spans several discs
 # Prints the path relative to the destination root, extension included.
-_music_dest_relpath() {
+_music_dest_relpath() { _music_dest_relpath_set "$@"; printf '%s' "$MUSIC_RELPATH"; }
+
+# Same, result in MUSIC_RELPATH (no subshell).
+MUSIC_RELPATH=""
+_music_dest_relpath_set() {
     local ext="$1" aartist="$2" multidisc="$3"
-    local artist title track album
-    artist="$(_music_clean_name "${MUSIC_ARTIST:-$aartist}")"
-    title="$(_music_clean_name "$MUSIC_TITLE")"
-    album="$(_music_clean_name "$MUSIC_ALBUM")"
-    aartist="$(_music_clean_name "$aartist")"
+    local artist title track album genre
+    _music_clean "${MUSIC_ARTIST:-$aartist}"; artist="$MUSIC_CLEAN"
+    _music_clean "$MUSIC_TITLE"; title="$MUSIC_CLEAN"
+    _music_clean "$MUSIC_ALBUM"; album="$MUSIC_CLEAN"
+    _music_clean "$aartist"; aartist="$MUSIC_CLEAN"
+    _music_clean "$MUSIC_GENRE"; genre="$MUSIC_CLEAN"
     [[ -n "$aartist" ]] || aartist="Unknown Artist"
     [[ -n "$artist" ]] || artist="$aartist"
     [[ -n "$album" ]] || album="Unknown Album"
-    [[ -n "$title" ]] || title="$(_music_clean_name "${MUSIC_FILE_STEM:-Unknown Title}")"
+    if [[ -z "$title" ]]; then _music_clean "${MUSIC_FILE_STEM:-Unknown Title}"; title="$MUSIC_CLEAN"; fi
 
     track=""
     if [[ -n "$MUSIC_TRACK" ]]; then
@@ -115,7 +133,7 @@ _music_dest_relpath() {
         seg="${seg//\{track\}/$track}"
         seg="${seg//\{disc\}/$MUSIC_DISC}"
         seg="${seg//\{year\}/$MUSIC_YEAR}"
-        seg="${seg//\{genre\}/$(_music_clean_name "$MUSIC_GENRE")}"
+        seg="${seg//\{genre\}/$genre}"
         # a missing track number leaves "- Title": drop the dangling separator
         seg="${seg#"${seg%%[![:space:]-]*}"}"
         seg="${seg%"${seg##*[![:space:]]}"}"
@@ -123,7 +141,7 @@ _music_dest_relpath() {
         out+="${out:+/}$seg"
     done
     [[ -n "$out" ]] || out="$title"
-    printf '%s.%s' "$out" "$ext"
+    MUSIC_RELPATH="$out.$ext"
 }
 
 ################################################################################
@@ -144,7 +162,7 @@ _music_decide() {
     local i n=${#files[@]} base stem key
     for (( i = 0; i < n; i++ )); do
         [[ -n "${t_album[$i]}" ]] || continue
-        key="$(dirname "${files[$i]}")|${t_album[$i]}"
+        key="${files[$i]%/*}|${t_album[$i]}"
         # distinct track artists per album folder: more than one means a compilation
         if [[ "${group_artists[$key]:-}" != *"|${t_artist[$i]}|"* ]]; then
             group_artists[$key]+="|${t_artist[$i]}|"
@@ -153,13 +171,17 @@ _music_decide() {
         (( ${t_disc[$i]:-0} > ${group_maxdisc[$key]:-0} )) && group_maxdisc[$key]="${t_disc[$i]}"
     done
     local aartist multidisc relpath dest src ext_lc
+    suspect=0
     for (( i = 0; i < n; i++ )); do
         src="${files[$i]}"
         if [[ -z "${t_artist[$i]}${t_aartist[$i]}${t_album[$i]}${t_title[$i]}" ]]; then
             status[i]=untagged; untagged=$(( untagged + 1 )); continue
         fi
+        if _music_suspect "${t_artist[$i]}" || _music_suspect "${t_aartist[$i]}" || _music_suspect "${t_album[$i]}" || _music_suspect "${t_title[$i]}"; then
+            status[i]=suspect; suspect=$(( suspect + 1 )); continue
+        fi
         base="${src##*/}"; stem="${base%.*}"; ext_lc="${base##*.}"; ext_lc="${ext_lc,,}"
-        key="$(dirname "$src")|${t_album[$i]}"
+        key="${src%/*}|${t_album[$i]}"
         aartist="${t_aartist[$i]}"
         if [[ -z "$aartist" ]]; then
             if (( ${group_count[$key]:-0} > 1 )); then
@@ -173,7 +195,7 @@ _music_decide() {
         MUSIC_ARTIST="${t_artist[$i]}"; MUSIC_ALBUM="${t_album[$i]}"; MUSIC_TITLE="${t_title[$i]}"
         MUSIC_TRACK="${t_track[$i]}"; MUSIC_DISC="${t_disc[$i]}"; MUSIC_YEAR="${t_year[$i]}"
         MUSIC_GENRE="${t_genre[$i]}"; MUSIC_FILE_STEM="$stem"
-        relpath="$(_music_dest_relpath "$ext_lc" "$aartist" "$multidisc")"
+        _music_dest_relpath_set "$ext_lc" "$aartist" "$multidisc"; relpath="$MUSIC_RELPATH"
         dest="$dest_root/$relpath"
         dests[i]="$dest"
         if [[ "$dest" == "$src" ]]; then
@@ -233,7 +255,7 @@ music_organize() {
 
     # --- decide each destination
     local -a dests=() status=()
-    local untagged=0 inplace=0 conflict=0 tomove=0
+    local untagged=0 inplace=0 conflict=0 tomove=0 suspect=0
     _music_decide "$dest_root"
 
     # --- report
@@ -252,7 +274,7 @@ music_organize() {
     done
     (( tomove + conflict > shown )) && echo "  ... and $(( tomove + conflict - shown )) more (--verbose lists all)"
     echo ""
-    echo -e "${COLOR_BOLD}${n} audio files: ${tomove} to move, ${inplace} already in place, ${conflict} conflicts, ${untagged} without tags${COLOR_RESET}"
+    echo -e "${COLOR_BOLD}${n} audio files: ${tomove} to move, ${inplace} already in place, ${conflict} conflicts, ${untagged} without tags${suspect:+$([[ $suspect -gt 0 ]] && echo ", $suspect with unreadable tags")}${COLOR_RESET}"
     STATS[files_processed]=$(( ${STATS[files_processed]:-0} + n ))
 
     if (( tomove == 0 )); then return 0; fi
@@ -273,9 +295,9 @@ music_organize() {
     # some file stays behind)
     local -A src_target=() src_total=()
     for (( i = 0; i < n; i++ )); do
-        sdir="$(dirname "${files[$i]}")"
+        sdir="${files[$i]%/*}"
         src_total[$sdir]=1
-        if [[ "${status[$i]}" == move || "${status[$i]}" == inplace ]]; then ddir="$(dirname "${dests[$i]}")"; else ddir="*"; fi
+        if [[ "${status[$i]}" == move || "${status[$i]}" == inplace ]]; then ddir="${dests[$i]%/*}"; else ddir="*"; fi
         if [[ -z "${src_target[$sdir]:-}" ]]; then src_target[$sdir]="$ddir"
         elif [[ "${src_target[$sdir]}" != "$ddir" ]]; then src_target[$sdir]="*"; fi
     done
@@ -367,7 +389,7 @@ music_plan() {
     if [[ "${CATALOG_INCLUDE_METADATA:-true}" != true ]]; then :; fi
 
     local -a dests=() status=()
-    local untagged=0 inplace=0 conflict=0 tomove=0
+    local untagged=0 inplace=0 conflict=0 tomove=0 suspect=0
     MUSIC_OFFLINE=true
     _music_decide "$dest_root"
     MUSIC_OFFLINE=false
@@ -376,8 +398,8 @@ music_plan() {
     local -A src_target=()
     local sdir ddir
     for (( i = 0; i < n; i++ )); do
-        sdir="$(dirname "${files[$i]}")"
-        if [[ "${status[$i]}" == move || "${status[$i]}" == inplace ]]; then ddir="$(dirname "${dests[$i]}")"; else ddir="*"; fi
+        sdir="${files[$i]%/*}"
+        if [[ "${status[$i]}" == move || "${status[$i]}" == inplace ]]; then ddir="${dests[$i]%/*}"; else ddir="*"; fi
         if [[ -z "${src_target[$sdir]:-}" ]]; then src_target[$sdir]="$ddir"
         elif [[ "${src_target[$sdir]}" != "$ddir" ]]; then src_target[$sdir]="*"; fi
     done
@@ -407,7 +429,7 @@ music_plan() {
     } > "$planfile"
 
     echo ""
-    echo -e "${COLOR_BOLD}${n} audio files in the catalog: ${tomove} to move, ${inplace} already in place, ${conflict} conflicts, ${untagged} without tags${COLOR_RESET}"
+    echo -e "${COLOR_BOLD}${n} audio files in the catalog: ${tomove} to move, ${inplace} already in place, ${conflict} conflicts, ${untagged} without tags${suspect:+$([[ $suspect -gt 0 ]] && echo ", $suspect with unreadable tags")}${COLOR_RESET}"
     echo -e "Plan written to: ${COLOR_BOLD}$planfile${COLOR_RESET} ($(grep -vc '^#' "$planfile") moves)"
     echo "Review it, then run   plan-apply $planfile   when the drive is connected."
     return 0

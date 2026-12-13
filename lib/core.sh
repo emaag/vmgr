@@ -208,6 +208,7 @@ CATALOG_OFFLINE_RETENTION=90 # Days to keep offline drive data (0=forever)
 CATALOG_VIDEOS=true # Catalog video files
 CATALOG_IMAGES=true # Catalog image files
 CATALOG_AUDIO=true # Catalog audio files
+CATALOG_PARALLEL=8   # Metadata probes run at once (a network drive is mostly waiting)
 
 # Statistics tracking
 declare -gA STATS

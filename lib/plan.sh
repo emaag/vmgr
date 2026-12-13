@@ -17,6 +17,29 @@
 # Module: plan.sh
 #
 
+# Is the drive behind a folder reachable? A dropped network mount can hang a
+# listing in the kernel where even `timeout` cannot stop it, so the check runs in the
+# background and is abandoned after $2 seconds (default 15): the folder then counts
+# as offline. Reachable means it exists and has at least one entry.
+_plan_drive_online() {
+    local dir="$1" max="${2:-15}" out waited=0 pid
+    [[ -d "$dir" ]] 2>/dev/null || return 1
+    out="$(mktemp)" || return 1
+    ( ${PLAN_LISTER:-_plan_list_one} "$dir" > "$out" 2>/dev/null ) &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if (( waited >= max * 10 )); then rm -f "$out"; return 1; fi   # stuck: leave it behind
+        sleep 0.1; waited=$(( waited + 1 ))
+    done
+    [[ -s "$out" ]]; local rc=$?
+    rm -f "$out"
+    return $rc
+}
+
+# One entry of a folder, without listing the rest (a big folder over a network share
+# takes minutes to list in full).
+_plan_list_one() { find "$1" -mindepth 1 -maxdepth 1 -print -quit; }
+
 # Find the cataloged drive and folder prefix for a path, even when the path is
 # not reachable. Sets PLAN_DRIVE_ID, PLAN_MOUNT and PLAN_PREFIX ("" or "a/b/").
 _plan_resolve_catalog_path() {
@@ -164,8 +187,8 @@ plan_apply() {
     [[ -n "$dest_root" ]] || dest_root="$(sed -n 's/^# dest-root: //p' "$planfile" | head -n 1)"
     [[ -n "${MUSIC_DEST:-}" ]] && dest_root="$MUSIC_DEST"
     root="${root%/}"; dest_root="${dest_root%/}"
-    if [[ ! -d "$root" ]] || [[ -z "$(ls -A "$root" 2>/dev/null)" ]]; then
-        log_error "The drive is not connected (or $root is empty). Reconnect it and run this again."
+    if ! _plan_drive_online "$root"; then
+        log_error "The drive is not connected (or $root is empty or not answering). Reconnect it and run this again."
         return 2
     fi
     mkdir -p -- "$dest_root" 2>/dev/null || { log_error "Cannot reach: $dest_root"; return 2; }

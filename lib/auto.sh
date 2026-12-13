@@ -27,11 +27,9 @@ AUTO_TASKS="${AUTO_TASKS:-music}"
 AUTO_WAIT="${AUTO_WAIT:-0}"
 AUTO_ATTEMPTS="${AUTO_ATTEMPTS:-3}"
 
-# A folder counts as reachable when it exists and has something in it (an
-# unmounted NAS mount point is typically an empty directory).
-_auto_online() {
-    [[ -d "$1" ]] && [[ -n "$(ls -A "$1" 2>/dev/null | head -n 1)" ]]
-}
+# A folder counts as reachable when it exists, has something in it (an unmounted NAS
+# mount point is typically an empty directory) and answers within a few seconds.
+_auto_online() { _plan_drive_online "$1" "${AUTO_CHECK_SECONDS:-15}"; }
 
 # Wait up to $2 seconds for $1 to come online. Returns 1 if it does not.
 _auto_wait_online() {

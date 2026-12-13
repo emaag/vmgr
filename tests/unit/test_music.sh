@@ -76,3 +76,15 @@ test_music_custom_pattern_with_year_and_artist() {
     _tags "artist=Blur" "album=Parklife" "title=Tracy Jacks" "date=1994"
     assert_equals "Blur/1994 - Parklife/Tracy Jacks.mp3" "$(_music_dest_relpath mp3 Various false)" "path: custom pattern"
 }
+
+test_music_suspect_detects_misdecoded_text() {
+    _music_suspect $'\xc3\xbf\xe5\x8f\xbe'      && assert_equals "1" "1" "suspect: UTF-16 BOM read as Latin-1" || assert_equals "suspect" "ok" "suspect: UTF-16 BOM read as Latin-1"
+    _music_suspect $'abc\xef\xbf\xbddef'        && assert_equals "1" "1" "suspect: replacement character" || assert_equals "suspect" "ok" "suspect: replacement character"
+    _music_suspect "Björk"                      && assert_equals "ok" "suspect" "suspect: normal accents are fine" || assert_equals "1" "1" "suspect: normal accents are fine"
+    _music_suspect "東京事変"                   && assert_equals "ok" "suspect" "suspect: real CJK is fine" || assert_equals "1" "1" "suspect: real CJK is fine"
+}
+
+test_music_clean_name_matches_its_subshell_free_twin() {
+    _music_clean 'AC/DC: Live?'
+    assert_equals "$(_music_clean_name 'AC/DC: Live?')" "$MUSIC_CLEAN" "clean: variable and printed forms agree"
+}

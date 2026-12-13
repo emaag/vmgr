@@ -409,6 +409,37 @@ _catalog_metadata() {
 # CATALOG OPERATIONS
 ################################################################################
 
+# Probe the metadata of every file in a todo list (lines "rel US size US mtime"), up
+# to CATALOG_PARALLEL probes at once, writing one result file per line number into
+# the folder $3. Args: base path, todo file, result folder, line count
+_catalog_probe_all() {
+    local path="$1" todo="$2" outdir="$3" total="$4"
+    local jobs="${CATALOG_PARALLEL:-8}" n=0 running=0 rel size mtime ext start=$SECONDS
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || jobs=8
+    mkdir -p "$outdir"
+    local have_wait_n=false
+    (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3 ) )) && have_wait_n=true
+    while IFS="$_CAT_SEP" read -r rel size mtime; do
+        n=$(( n + 1 ))
+        ext="${rel##*.}"; [[ "$rel" == *.* ]] || ext=""
+        (
+            _catalog_media_type_set "$ext"
+            _catalog_metadata "$path/$rel" "$CAT_TYPE"
+            printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
+                "$CAT_DURATION" "$CAT_RES" "$CAT_DIMS" "$CAT_CODEC" "$CAT_CAMERA" "$CAT_DATE" \
+                "$MUSIC_ARTIST" "$MUSIC_ALBUMARTIST" "$MUSIC_ALBUM" "$MUSIC_TITLE" "$MUSIC_TRACK" "$MUSIC_DISC" \
+                "$MUSIC_YEAR" "$MUSIC_GENRE" "$MUSIC_BITRATE" > "$outdir/$n.tmp" && mv "$outdir/$n.tmp" "$outdir/$n"
+        ) &
+        running=$(( running + 1 ))
+        if (( running >= jobs )); then
+            if $have_wait_n; then wait -n 2>/dev/null; running=$(( running - 1 )); else wait; running=0; fi
+        fi
+        _catalog_tick "$n" "$total" "Reading metadata" "${rel##*/}" "$start"
+    done < "$todo"
+    wait
+    progress_break
+}
+
 # Catalog a drive (or any folder on one): index every media file, with size,
 # modification time, hash and metadata. Incremental: a file whose size and
 # modification time are unchanged keeps its record without being hashed or
@@ -538,12 +569,20 @@ catalog_drive() {
         _catalog_hash_files "$work/hashlist" "$todo_count"
     fi
 
-    # Phase 3: build the records (metadata, when switched on, costs one probe per file)
+    # Phase 2b: probe every file's metadata, several at a time. Each probe is a
+    # round trip to the drive, so on a network share running them side by side is
+    # much faster than one after another. Results land in $work/meta/<line number>.
+    if [[ "$CATALOG_INCLUDE_METADATA" == true && $todo_count -gt 0 ]]; then
+        _catalog_probe_all "$path" "$work/todo" "$work/meta" "$todo_count"
+    fi
+
+    # Phase 3: build the records
     local total_todo=$todo_count i=0 vanished=0 build_start=$SECONDS
     while IFS="$_CAT_SEP" read -r rel size mtime; do
         i=$(( i + 1 ))
         # a file that disappeared since the listing (or a name that did not parse) is skipped
-        if [[ ! -f "$path/$rel" ]]; then vanished=$(( vanished + 1 )); continue; fi
+        # (a stat is a network round trip on a NAS: a file that was just probed is known to exist)
+        if [[ ! -f "$work/meta/$i" && ! -f "$path/$rel" ]]; then vanished=$(( vanished + 1 )); continue; fi
         relpath="${prefix}${rel}"
         ext="${rel##*.}"; [[ "$rel" == *.* ]] || ext=""
         _catalog_media_type_set "$ext"
@@ -552,7 +591,13 @@ catalog_drive() {
             hash="${CAT_HASHES["$path/$rel"]-}"
             [[ -n "$hash" ]] || hash="$(calculate_file_hash "$path/$rel")"   # the rare file the batch missed
         fi
-        _catalog_metadata "$path/$rel" "$CAT_TYPE"
+        if [[ "$CATALOG_INCLUDE_METADATA" == true && -f "$work/meta/$i" ]]; then
+            IFS="$_CAT_SEP" read -r CAT_DURATION CAT_RES CAT_DIMS CAT_CODEC CAT_CAMERA CAT_DATE \
+                MUSIC_ARTIST MUSIC_ALBUMARTIST MUSIC_ALBUM MUSIC_TITLE MUSIC_TRACK MUSIC_DISC \
+                MUSIC_YEAR MUSIC_GENRE MUSIC_BITRATE < "$work/meta/$i"
+        else
+            _catalog_metadata "$path/$rel" "$CAT_TYPE"
+        fi
 
         printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
             "$relpath" "$size" "$mtime" "$hash" "$CAT_TYPE" "${ext,,}" \

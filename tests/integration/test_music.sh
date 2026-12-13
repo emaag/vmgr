@@ -328,3 +328,26 @@ test_catalog_search_ignores_accents() {
     out=$(search_catalog "AC/DC" all 2>&1 | _strip);          assert_contains "Thunderstruck" "$out" "search: slash in the term"
     _teardown
 }
+
+test_music_files_with_misdecoded_tags_are_skipped_and_reported() {
+    _setup
+    _mk "$LIB/bad/1.mp3" artist=Bjork album=$'\xc3\xbf\xe5\x8f\xbe\xe6\xa4\x80' title="Song" track=1
+    local out; out=$(music_organize "$LIB" true 2>&1 | _strip)
+    assert_contains "1 with unreadable tags" "$out" "music: garbled tags counted"
+    assert_file_exists "$LIB/bad/1.mp3" "music: and the file stays where it is"
+    _teardown
+}
+
+test_drive_check_gives_up_on_a_hung_mount() {
+    _setup
+    _hang() { sleep 30; }
+    PLAN_LISTER=_hang
+    local t0=$SECONDS
+    _plan_drive_online "$LIB" 1; local rc=$?
+    local took=$(( SECONDS - t0 ))
+    unset PLAN_LISTER
+    assert_equals "1" "$rc" "drive check: a hung listing counts as offline"
+    assert_equals "1" "$(( took <= 3 ))" "drive check: gives up within the limit (took ${took}s)"
+    _plan_drive_online "$LIB" 5; assert_equals "0" "$?" "drive check: a healthy folder is online"
+    _teardown
+}

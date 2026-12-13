@@ -179,6 +179,7 @@ ${COLOR_BOLD}MUSIC OPTIONS:${COLOR_RESET}
 ${COLOR_BOLD}OFFLINE PLANS (for a drive that keeps dropping):${COLOR_RESET}
     --no-hash               catalog: skip file hashes (much faster on a network drive; tags
                             and plans do not need them, only duplicate detection does)
+    --probe-jobs <n>        catalog: read metadata of n files at once (default 8)
     --tasks <list>          What auto does after cataloging (default music)
     --wait <secs>           How long auto waits for the drive (default 0)
     --attempts <n>          Resume tries after a drop within one run (default 3)
@@ -512,6 +513,11 @@ parse_arguments() {
                     log_error "--music-pattern needs a pattern such as '{artist}/{album}/{track} - {title}'"
                     exit 1
                 fi
+                ;;
+            --probe-jobs)
+                shift
+                if [[ "${1:-}" =~ ^[1-9][0-9]*$ ]]; then CATALOG_PARALLEL="$1"; shift
+                else log_error "--probe-jobs needs a number"; exit 1; fi
                 ;;
             --no-hash)
                 CATALOG_INCLUDE_HASH=false
