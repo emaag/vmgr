@@ -309,6 +309,10 @@ vmgr catalog /mnt/d                    # scan a drive or folder (incremental)
 vmgr catalog-list                      # drives: online/offline, totals
 vmgr catalog-search "name" [video|image|audio]   # also: hash prefix, 1920x1080, camera
 vmgr catalog-search --min-size 1G --newer 30d    # filters: --min-size --max-size --newer --older --min-duration --max-duration
+vmgr music <dir> [--apply]              # organize audio by tags (report first)
+vmgr music-plan|rename-plan|flatten-plan <dir>   # plan from the catalog, drive may be offline
+vmgr plan-apply <plan>                  # run / resume a plan
+vmgr auto <dir> --tasks music --wait 600   # catalog + plan + apply, unattended
 vmgr catalog-duplicates [--all]         # same hash on different drives (--all: every group)
 vmgr catalog-report [file]             # text report
 vmgr catalog-export [file] [csv|json]  # every record, for spreadsheets/scripts

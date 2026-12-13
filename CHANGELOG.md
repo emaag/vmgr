@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`vmgr auto <dir>`**: the whole offline pipeline unattended, for cron or a timer. It finishes any plan an earlier run left pending, waits for the drive (`--wait`), catalogs, plans and applies each task in `--tasks` (`music`, `rename`, `flatten`), resumes after a drop (`--attempts`) and catalogs again. Exit 0 = done, 2 = drive offline or work pending. A lock keeps runs from overlapping; plans move from `plans/pending` to `plans/done` when they finish; `--dry-run` writes the plans and applies nothing.
+- **Music & Offline Plans** entry on the main menu (`M`): report and organize music, plan music/rename/flatten from the catalog, apply a plan, run auto, and set the music layout and destination.
+- **Accent-insensitive catalog search**: `bjork` finds Björk, `motley crue` finds Mötley Crüe, in names, folders and tags.
+- **Audio tags in the catalog**: `catalog` now records artist, album artist, album, title, track, disc, year, genre and bit rate for every audio file (mp3, flac, m4a, ogg, opus ... all read through ffprobe), and `catalog-search` matches artist, album and title and shows them with each result, offline drives included. Audio records cataloged before this are probed again on the next scan (when metadata is on); everything else stays incremental.
+- **`vmgr music <dir>`**: organizes audio into `<albumartist>/<album>/<track> - <title>.<ext>` from the tags. Report only until `--apply`; honors `--dry-run`; moves are undoable. `--music-pattern` changes the layout (`{albumartist} {artist} {album} {title} {track} {disc} {year} {genre}`), `--music-dest <dir>` builds the library elsewhere. An album folder with several track artists and no album artist becomes "Various Artists"; multi-disc albums get `D-NN` track numbers; files with no tags are left alone; a name that is already taken is reported, never overwritten; `folder.jpg`/`cover.jpg` travel with their album and emptied folders are removed. Undo now also removes folders it emptied.
+- **Offline plans for a drive that drops** (a NAS): `music-plan`, `rename-plan` and `flatten-plan` work out the change from the catalog alone, with the drive disconnected, and write a plan file (`--plan-file`, default `~/.video-manager-logs/plans/`). `plan-apply <plan>` carries it out when the drive is back: moves already done are skipped, a drive that vanishes mid-run stops it cleanly with the number left, and running it again resumes. `--dry-run` previews; moves are recorded for undo.
+
 ## [1.12.0] - 2026-11-21
 
 ### Added
