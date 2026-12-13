@@ -324,7 +324,7 @@ reachable and asks before it changes anything, and the output is quiet by defaul
 
 ## [1.3.0] - 2025-12-23
 
-### 🎉 Major Architectural Transformation
+### Major Architectural Transformation
 
 This release represents a **complete refactoring** of the video manager from a monolithic script to a clean, modular architecture.
 
@@ -373,11 +373,11 @@ This release represents a **complete refactoring** of the video manager from a m
 - Modules completed: 12/12 (100%)
 
 **Benefits:**
-- ✅ Better maintainability
-- ✅ Easier testing
-- ✅ Clear code organization
-- ✅ Simpler to extend
-- ✅ Reduced complexity
+- Better maintainability
+- Easier testing
+- Clear code organization
+- Simpler to extend
+- Reduced complexity
 
 **Preserved Functionality:**
 - All CLI commands working
@@ -447,6 +447,10 @@ For users upgrading from v1.2.0:
 - Comprehensive logging
 
 ---
+
+## [1.0.0] - October 2025
+
+- Initial release: bracket renaming, directory flattening, duplicate detection, batch processing
 
 ## Development Timeline
 

@@ -1,4 +1,4 @@
-# 🎬 Subtitle Generation Feature Guide
+# Subtitle Generation Feature Guide
 
 ## Overview
 
@@ -6,7 +6,7 @@ The Video Manager Ultimate v1.1.0 now includes **AI-powered automatic subtitle g
 
 ## Features
 
-### 🎯 Key Capabilities
+### Key Capabilities
 - **Automatic Speech Recognition**: Converts speech in videos to text
 - **Multiple Models**: Choose between speed and accuracy
 - **Format Support**: SRT, VTT, TXT, JSON
@@ -14,7 +14,7 @@ The Video Manager Ultimate v1.1.0 now includes **AI-powered automatic subtitle g
 - **Batch Processing**: Generate subtitles for entire collections
 - **Smart Skip**: Automatically skips videos that already have subtitles
 
-### 📊 Whisper Model Options
+### Whisper Model Options
 
 | Model  | Size  | Speed      | Accuracy | Best For                    |
 |--------|-------|------------|----------|-----------------------------|
@@ -24,14 +24,14 @@ The Video Manager Ultimate v1.1.0 now includes **AI-powered automatic subtitle g
 | medium | 1.5GB | Slow       | Excellent| High-quality subtitles      |
 | large  | 2.9GB | Very Slow  | Best     | Maximum accuracy needed     |
 
-### 📝 Supported Formats
+### Supported Formats
 
 - **SRT** (SubRip) - Most widely supported subtitle format
 - **VTT** (WebVTT) - Web-friendly subtitle format
 - **TXT** - Plain text transcript
 - **JSON** - Structured data with timestamps
 
-### 🔇 Silence, music and "no speech"
+### Silence, music and "no speech"
 
 Over silence, music or noise Whisper writes filler cues such as `.` or `...` with long timestamps, which makes a video
 look subtitled when it is not. After each file the filler cues are removed (SRT cues are renumbered; VTT headers and cue
@@ -176,14 +176,14 @@ Common language codes for `--language`:
 
 ## Performance Tips
 
-### 🚀 Speed Optimization
+### Speed Optimization
 
 1. **Use smaller models**: `tiny` or `base` for faster processing
 2. **Use whisper.cpp**: C++ implementation is significantly faster
 3. **Process in batches**: Process during off-hours for large collections
 4. **GPU acceleration**: Install CUDA for GPU support (Python Whisper only)
 
-### 💾 Storage Considerations
+### Storage Considerations
 
 - SRT files are typically 10-50 KB per video
 - Allow ~50 KB per hour of video content
@@ -243,7 +243,7 @@ Common language codes for `--language`:
 
 ## Best Practices
 
-### ✅ Recommended Workflow
+### Recommended Workflow
 
 1. **Test first**: Use `--dry-run` to preview operations
 2. **Start small**: Test on a few videos before processing entire collection
@@ -254,7 +254,7 @@ Common language codes for `--language`:
 4. **Verify results**: Check a few generated subtitles for accuracy
 5. **Backup**: Keep originals before bulk processing
 
-### 📋 Quality Checklist
+### Quality Checklist
 
 Before processing your entire collection:
 
@@ -343,11 +343,11 @@ A: Yes! SRT files are plain text and can be edited with any text editor or subti
 
 ### v1.1.0 (2025-11-02)
 - ✨ Initial release of subtitle generation feature
-- 🎯 Support for 5 Whisper models
-- 📝 Support for 4 output formats
-- 🌍 Language detection and manual selection
-- 📊 Subtitle statistics tracking
-- 🔧 Interactive configuration menu
+- Support for 5 Whisper models
+- Support for 4 output formats
+- Language detection and manual selection
+- Subtitle statistics tracking
+- Interactive configuration menu
 
 ## Support
 
@@ -365,4 +365,4 @@ For issues or questions:
 
 ---
 
-**Happy subtitle generating! May your videos be perfectly captioned!** 🎬✨
+**Happy subtitle generating! May your videos be perfectly captioned!** ✨

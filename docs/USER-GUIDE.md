@@ -29,19 +29,19 @@ Video Manager Ultimate - Bash Edition is a video file management system for Linu
 
 ### Key Features
 
-✅ **Interactive Menus** - single-key menus, a directory browser with a live preview, progress bars and a summary after every operation  
-✅ **Command-Line Mode** - every operation is scriptable; quiet by default, `--verbose` for every step  
-✅ **Dry Run First** - preview any operation, then apply it  
-✅ **Undo** - renames, dash/spacing fixes, flattening and organize runs are logged and can be put back  
-✅ **Duplicate Trash** - deleted duplicates go to an undoable trash; Empty Trash deletes them for good  
-✅ **Duplicate Detection** - SHA-256 exact matching, per folder or across every drive in the catalog  
-✅ **Bracket Notation & Cleanup** - standardized `[Studio] filename.ext`, dash removal, spacing fixes, flattening  
-✅ **Batch Processing** - queue many folders (or every subfolder with videos), with a per-folder results list  
-✅ **Subtitle Generation** - OpenAI Whisper, with filler cleanup and "no speech" detection  
-✅ **Multi-Drive Catalog** - incremental scans, search that works for unplugged drives, duplicates across drives  
-✅ **Reddit Downloader** - images, videos and (with the API) galleries, with a guided API setup  
-✅ **Comprehensive Logging** - a timestamped audit trail of everything the tool does  
-✅ **Cross-Platform** - Linux, macOS, WSL and Git Bash, with Windows or Unix paths  
+**Interactive Menus** - single-key menus, a directory browser with a live preview, progress bars and a summary after every operation  
+**Command-Line Mode** - every operation is scriptable; quiet by default, `--verbose` for every step  
+**Dry Run First** - preview any operation, then apply it  
+**Undo** - renames, dash/spacing fixes, flattening and organize runs are logged and can be put back  
+**Duplicate Trash** - deleted duplicates go to an undoable trash; Empty Trash deletes them for good  
+**Duplicate Detection** - SHA-256 exact matching, per folder or across every drive in the catalog  
+**Bracket Notation & Cleanup** - standardized `[Studio] filename.ext`, dash removal, spacing fixes, flattening  
+**Batch Processing** - queue many folders (or every subfolder with videos), with a per-folder results list  
+**Subtitle Generation** - OpenAI Whisper, with filler cleanup and "no speech" detection  
+**Multi-Drive Catalog** - incremental scans, search that works for unplugged drives, duplicates across drives  
+**Reddit Downloader** - images, videos and (with the API) galleries, with a guided API setup  
+**Comprehensive Logging** - a timestamped audit trail of everything the tool does  
+**Cross-Platform** - Linux, macOS, WSL and Git Bash, with Windows or Unix paths  
 
 ### Supported Video Formats
 
@@ -1258,15 +1258,15 @@ done
 | Feature | Bash Edition | PowerShell Edition |
 |---------|--------------|-------------------|
 | **Platform** | Linux, WSL, macOS | Windows, PowerShell Core |
-| **Interactive Menu** | ✅ Color-coded | ✅ Color-coded |
-| **CLI Arguments** | ✅ Full support | ✅ Full support |
-| **Detailed Output** | ✅ Quiet by default, `--verbose` for every step | ✅ Comprehensive |
-| **Logging** | ✅ Timestamp & levels | ✅ Timestamp & levels |
-| **Duplicate Detection** | ✅ SHA-256 based | ✅ SHA-256 + metadata |
-| **Near-Duplicate Detection** | ❌ Not yet | ✅ ffprobe required |
-| **Directory Flattening** | ✅ Full support | ✅ Full support |
-| **Batch Processing** | ✅ Full support | ✅ Full support |
-| **Workflows** | ✅ 2 workflows | ✅ Multiple workflows |
+| **Interactive Menu** | Yes Color-coded | Yes Color-coded |
+| **CLI Arguments** | Yes Full support | Yes Full support |
+| **Detailed Output** | Yes Quiet by default, `--verbose` for every step | Yes Comprehensive |
+| **Logging** | Yes Timestamp & levels | Yes Timestamp & levels |
+| **Duplicate Detection** | Yes SHA-256 based | Yes SHA-256 + metadata |
+| **Near-Duplicate Detection** | No Not yet | Yes ffprobe required |
+| **Directory Flattening** | Yes Full support | Yes Full support |
+| **Batch Processing** | Yes Full support | Yes Full support |
+| **Workflows** | Yes 2 workflows | Yes Multiple workflows |
 | **Path Handling** | Unix + WSL paths | Windows + UNC paths |
 | **Performance** | Native bash speed | .NET optimized |
 

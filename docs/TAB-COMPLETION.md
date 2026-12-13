@@ -351,11 +351,11 @@ source ~/.bashrc
 
 ## Compatibility
 
-- ✅ Linux (Bash 4.0+)
-- ✅ WSL (Windows Subsystem for Linux)
-- ✅ macOS (Bash/Zsh)
-- ✅ Git Bash (Windows)
-- ✅ Most terminal emulators
+- Linux (Bash 4.0+)
+- WSL (Windows Subsystem for Linux)
+- macOS (Bash/Zsh)
+- Git Bash (Windows)
+- Most terminal emulators
 
 ---
 

@@ -1,22 +1,16 @@
-# Video Manager Ultimate — Bash Edition
+# vmgr
 
-**Cross-platform video file management and organization tool for Linux, macOS, Windows (Git Bash), and WSL.**
+A Bash video library manager for Linux, macOS, WSL and Git Bash. Rename, organize, find duplicates and generate subtitles, with a preview before anything changes and undo afterwards.
 
-## Table of Contents
+```console
+$ vmgr --dry-run rename Videos
+  ○ Acme - beach day.mp4
+    → [Acme] beach day.mp4
+  ○ Acme - mountain hike.mp4
+    → [Acme] mountain hike.mp4
+```
 
-- [Setup Instructions](#setup-instructions)
-- [Features](#features)
-- [Usage](#usage)
-- [Command Reference](#command-reference)
-- [Configuration](#configuration)
-- [Environment Requirements](#environment-requirements)
-- [Documentation](#documentation)
-- [Architectural Decisions](#architectural-decisions)
-- [Development Log](#development-log)
-- [License](#license)
-- [Support](#support)
-
-## Setup Instructions
+## Install
 
 ```console
 git clone https://github.com/emaag/vmgr.git
@@ -24,217 +18,20 @@ cd vmgr
 ./install.sh
 ```
 
-Manual setup:
-```console
-chmod +x video-manager-ultimate.sh
-./video-manager-ultimate.sh
-```
+Or run it in place with `./video-manager-ultimate.sh`, which opens the interactive menu.
 
-## Features
+## What it does
 
-### Core Operations
+| Task | Details |
+|------|---------|
+| Rename | Bracket, title case, snake case or junk-stripping patterns, with date handling |
+| Organize and flatten | Sort files into folders by name, or pull them up to one level |
+| Duplicates | Hash-based detection, on one drive or across many |
+| Catalog | Search your drives even when they are unplugged (needs `jq`) |
+| Subtitles | Whisper-based, with GPU and parallel jobs |
+| Cleanup | Find junk files and missing cover art |
 
-- **File Renaming** — bracket notation formatting (`[Studio] filename.mp4`), with undo
-- **Directory Flattening** — move files from subdirectories to top level, with undo
-- **Duplicate Detection** — SHA-256 hash-based; reports are written to `~/.video-manager-logs/duplicate-reports/`
-- **File Organization** — automatic sorting by subfolder names with undo functionality
-- **Batch Processing** — queue several folders (or every subfolder with videos), preview, confirm, and get a per-folder results list
-- **Image Conversion** — convert PNG/WebP/HEIC to JPG (requires ImageMagick)
-- **Multi-Drive Catalog** — scan drives into a catalog (incremental, with hashes and metadata), search it even when a drive is unplugged, and find duplicates across drives. Requires `jq`
-- **Subtitle Generation** — OpenAI Whisper backend; GPU acceleration, parallel jobs, skip-existing, dry-run, size/date filters, interactive editing. Requires `pip install openai-whisper` (or whisper.cpp)
-
-### Organization Features
-
-- Organize files by matching subfolder names
-- Exclude patterns (e.g., "full" folders)
-- Undo/rollback with operation logging
-- Progress tracking
-- Configurable default paths
-- Command-line and interactive modes
-
-### Interface
-
-- Single-key menus (no Enter); `Esc` goes back
-- Directory browser with a live preview pane, recent folders and typed paths
-- Progress bars, `old → new` rename pairs and a summary card for every operation
-- Quiet by default; `--verbose` shows every intermediate step
-- `NO_COLOR` and `TERM=dumb` give plain output; non-UTF-8 locales use ASCII glyphs
-- Command-line interface for automation
-- Comprehensive logging
-- Dry run mode
-
-### Safety
-
-- Dry run preview mode, and a confirmation before real changes
-- Undo log for renames, flattens and organize runs
-- Conflict resolution
-- Error handling and recovery
-- Path validation
-- Operation logging and undo support
-
-## Usage
-
-```console
-# Check version
-./video-manager-ultimate.sh --version
-
-# Preview changes (dry run)
-./video-manager-ultimate.sh --dry-run rename /path/to/videos
-
-# Apply changes
-./video-manager-ultimate.sh rename /path/to/videos
-
-# Launch interactive menu
-./video-manager-ultimate.sh
-```
-
-## Command Reference
-
-### File Operations
-```console
-# Rename with bracket notation
-./video-manager-ultimate.sh rename /path
-
-# Rename with another naming pattern: bracket (default), title-case,
-# snake_case or strip-junk (drops tags like 1080p, x264, WEB-DL)
-./video-manager-ultimate.sh --pattern strip-junk rename /path
-
-# (All rename options can also be set in the menu: File Operations > R)
-
-# Also write dates in names as dd.mm.yyyy (2024-03-05, 20240305, 05-03-2024 -> 05.03.2024)
-./video-manager-ultimate.sh --dates rename /path
-
-# Choose the date format: yy.mm.dd, yyyy-mm-dd or dd.mm.yyyy
-# ("26 11 03", "2026-11-03" and "11.03.2026" -> 26.11.03 with yy.mm.dd)
-./video-manager-ultimate.sh --date-format yy.mm.dd rename /path
-
-# Also move the date to just after the [Studio] tag
-# ("[Studio] Title (26.10.31)" -> "[Studio] 26.10.31 Title")
-./video-manager-ultimate.sh --date-format yy.mm.dd --date-first rename /path
-
-# Tidy names after the studio tag: one spelling per studio (5kporn -> 5KPorn),
-# dotted names to words, drop 1080p / x265 / XXX / rq / hash ids, stray dashes.
-# Extra studio spellings go in ~/.config/vmgr/studios.conf as alias=Canonical lines
-./video-manager-ultimate.sh --date-format yy.mm.dd --date-first --tidy rename /path
-
-# List files that are the same scene once names are standardized (same studio,
-# date and title, whatever the spelling or encoding tags); report only
-./video-manager-ultimate.sh similar /path
-
-# Report leftover files (.nfo, .url, Thumbs.db ...); --apply moves them to the trash
-./video-manager-ultimate.sh junk /path
-./video-manager-ultimate.sh junk /path --junk-ext nfo,url --junk-partial --apply
-
-# Report folders missing a cover image (folder.jpg)
-./video-manager-ultimate.sh covers /path
-./video-manager-ultimate.sh covers /path --cover-name folder.jpg,cover.jpg --all-folders --cover-report missing.txt
-
-# Create the missing covers: a frame from the first video, or folder.png converted (needs ffmpeg)
-./video-manager-ultimate.sh --dry-run covers /path --make-covers
-./video-manager-ultimate.sh covers /path --make-covers --cover-position 20 --cover-width 480
-
-# Flatten directory structure
-./video-manager-ultimate.sh flatten /path
-
-# Find duplicates
-./video-manager-ultimate.sh duplicates /path
-
-# Batch processing
-./video-manager-ultimate.sh batch
-```
-
-### Subtitle Operations
-```console
-# Basic subtitle generation
-./video-manager-ultimate.sh subtitles /path
-
-# Advanced options
-./video-manager-ultimate.sh --model medium --format srt --language en subtitles /path
-
-# GPU-accelerated with parallel processing
-./video-manager-ultimate.sh --gpu --parallel 4 subtitles /path
-
-# Pick the model by video length (short videos get a bigger model)
-./video-manager-ultimate.sh --model auto subtitles /path
-
-# Names and jargon hint, language-tagged files (movie.en.srt), faster decoding
-./video-manager-ultimate.sh --prompt "Grafana, Kubernetes" --language en --lang-tag --batched subtitles /path
-
-# Translate speech to English subtitles
-./video-manager-ultimate.sh --translate subtitles /path
-
-# Speaker labels (needs faster-whisper, pyannote.audio and HF_TOKEN; not tested here)
-HF_TOKEN=hf_xxx ./video-manager-ultimate.sh --speaker-diarization subtitles /path
-```
-
-Subtitles use `whisper-ctranslate2` (faster-whisper) when installed, which is several times
-faster than `whisper` on CPU: `pip install whisper-ctranslate2`. `--backend whisper` forces the
-old CLI. Audio is extracted with ffmpeg first, a VAD filter and confidence thresholds cut
-hallucinated text over silence, and lines wrap at 42 characters (2 per cue). Other switches:
-`--no-vad`, `--no-split-lines`, `--no-extract-audio`, `--no-tidy` (keep Whisper's exact timing),
-`--punctuation`. `large` means `large-v3` on the faster-whisper backend.
-
-### Organization Operations
-```console
-# Organize files by subfolder names
-./video-manager-ultimate.sh --organize-target /folders --organize-search /search --organize
-
-# Undo last operation
-./video-manager-ultimate.sh --undo-organize
-
-# List undo operations
-./video-manager-ultimate.sh --list-undo
-```
-
-### Multi-Drive Catalog
-```console
-# Scan a drive or folder into the catalog (incremental: unchanged files are not re-hashed)
-./video-manager-ultimate.sh catalog /mnt/d
-
-# Drives with online/offline status and totals
-./video-manager-ultimate.sh catalog-list
-
-# Search by name, hash prefix, resolution or camera; drives that are unplugged are included
-./video-manager-ultimate.sh catalog-search "season 2" video
-./video-manager-ultimate.sh catalog-search --min-size 1G --older 1y   # filters work without a term
-
-# Duplicates across every cataloged drive, and a text report
-./video-manager-ultimate.sh catalog-duplicates [--all]
-./video-manager-ultimate.sh catalog-report
-./video-manager-ultimate.sh catalog-export [file] [csv|json]
-```
-
-### Reddit
-```console
-# Download images and videos from a subreddit
-./video-manager-ultimate.sh reddit EarthPorn ~/Pictures/earthporn 100
-
-# Guided API setup: unlocks galleries and full-speed downloads (checks the login before saving)
-./video-manager-ultimate.sh reddit-setup
-```
-
-### Workflows
-```console
-# New collection setup (flatten + rename + detect duplicates)
-./video-manager-ultimate.sh workflow-new /path
-
-# Deep clean (dash removal + spacing + bracket notation)
-./video-manager-ultimate.sh workflow-clean /path
-```
-
-## Configuration
-
-Access settings through the interactive menu: Main Menu → Settings → Organize Settings
-
-Or use command-line flags:
-```console
---organize-target <path>    # Set default target folder
---organize-search <path>    # Set default search path
---dry-run                   # Preview without changes
---verbose / --quiet         # Output verbosity
-```
-
-## Environment Requirements
+## Requirements
 
 ### Core
 | Requirement | Notes |
@@ -265,26 +62,7 @@ Or use command-line flags:
 
 **Supported video formats:** mp4, mkv, avi, mov, wmv, flv, webm, m4v, mpg, mpeg, 3gp.
 
-## Documentation
-
-- **README.md** — This file (overview and quick reference)
-- **docs/INSTALLATION-GUIDE.md** — Setup instructions and troubleshooting
-- **docs/USER-GUIDE.md** — Complete feature documentation
-- **docs/QUICK-REFERENCE.md** — Command cheat sheet
-- **docs/SUBTITLE-FEATURE-GUIDE.md** — Subtitle generation guide
-- **docs/CROSS-PLATFORM.md** — Platform-specific setup
-- **docs/TAB-COMPLETION.md** — Shell tab completion
-- **CHANGELOG.md** / **CONTRIBUTING.md**
-
-## Architectural Decisions
-
-- **Modular design** — 12 independent modules.
-- **Clean separation** — Foundation, Core Features, Advanced Features.
-- **Maintainable** — each module focused on a single responsibility.
-- **Extensible** — easy to add new features.
-- **CI/CD** — automated testing on Ubuntu and macOS via GitHub Actions.
-
-### Logging and Undo
+## Logs and undo
 
 **Logs**
 - Location: `~/.video-manager-logs/`
@@ -297,92 +75,19 @@ Or use command-line flags:
 - Undo from the menu (Utilities → Undo Last Operation) or CLI: `--undo-organize [ID]`, `--list-undo`
 - Deleting duplicates moves them to a hidden `.vmgr-trash` folder (undoable; Utilities → Empty Trash deletes them for good). Turn the log off with Settings → Granular Controls → Undo System; duplicates are then deleted permanently
 
-## Development Log
+## Documentation
 
-<details>
-<summary>Version history — click to expand</summary>
-
-### v1.11.0 (October 2026)
-- Catalog export to CSV or JSON
-- Catalog search by size, age and duration; filters can replace the search term
-- `catalog-duplicates --all` lists every duplicate group
-
-### v1.10.0 (October 2026)
-- Empty Trash by age (`--empty-trash 30`) keeps newer batches undoable
-- Undo puts catalog records back after duplicates are trashed
-- Tests for config profiles, the command line and the installer
-
-### v1.9.1 (October 2026)
-- Ctrl-C while generating subtitles stops cleanly and removes the half-written file
-- Failed subtitle videos are listed by name when the run finishes
-
-### v1.9.0 (October 2026)
-- Undo for image conversion (originals are trashed, not deleted)
-- Live progress while cataloging; faster cross-drive duplicate checks and report
-- Tab completion for Reddit options
-
-### v1.8.0 (October 2026)
-- Download several subreddits in one run
-- Catalog freshness warnings
-
-### v1.7.0 (October 2026)
-- Catalog scales to large libraries (batched hashing, one-record-per-line storage, fast search)
-- Clean up duplicates across drives (undoable)
-- Documentation refreshed
-
-### v1.6.0 (October 2026)
-- Multi-drive catalog (incremental scans, offline search, cross-drive duplicates)
-- Guided Reddit API setup; Reddit downloader leaves no empty folders
-- Log messages print Windows paths literally
-
-### v1.5.0 (October 2026)
-- Deleted duplicates move to an undoable trash; Empty Trash for permanent deletion
-- Whisper filler cues removed; "no speech" reporting with a skip marker
-- Batch Subtitle Generation uses the folder queue and results list
-
-### v1.4.0 (October 2026)
-- Undo for renames and flattens, single and batch
-- Batch Processing reachable from the menu, with a folder queue, preview, confirmation and results list
-- Redesigned interface: framed header, single-key menus, themed directory browser, progress bars, summary card
-- Quiet by default (`--verbose`), `NO_COLOR` and ASCII fallbacks
-- Duplicate reports moved out of the scanned folder
-
-### v1.3.0 (December 2025)
-- Modular architecture (12 modules), tab completion, 200-test suite
-
-### v1.2.0 (November 2025)
-- File organization by subfolder names
-- Undo/rollback functionality
-- Progress bar for operations
-- Command-line flags for organization
-- Configurable default paths
-- Auto-edit mode for subtitles
-
-### v1.1.0 (November 2025)
-- Whisper-based subtitle generation
-- GPU acceleration
-- Parallel processing
-- Speaker diarization
-- Multiple output formats
-
-### v1.0.0 (October 2025)
-- Initial release
-- Bracket notation renaming
-- Directory flattening
-- Duplicate detection
-- Batch processing
-
-</details>
+| Guide | Covers |
+|-------|--------|
+| [Commands](docs/COMMANDS.md) | Every command and setting |
+| [User guide](docs/USER-GUIDE.md) | All features in detail |
+| [Installation](docs/INSTALLATION-GUIDE.md) | Setup and troubleshooting |
+| [Quick reference](docs/QUICK-REFERENCE.md) | Cheat sheet |
+| [Subtitles](docs/SUBTITLE-FEATURE-GUIDE.md) | Subtitle generation |
+| [Cross-platform](docs/CROSS-PLATFORM.md) | Platform notes |
+| [Tab completion](docs/TAB-COMPLETION.md) | Shell completion |
+| [Changelog](CHANGELOG.md) | Version history |
 
 ## License
 
-Created for personal video management. Free to use and modify.
-
-## Support
-
-Built-in help:
-```console
-./video-manager-ultimate.sh --help
-```
-
-Interactive menu: Utilities → System Information for diagnostics.
+[MIT](LICENSE)
