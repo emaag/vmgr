@@ -326,7 +326,7 @@ tidy_filename() {
         [[ "$slug" == true && "$word" == "${word,,}" ]] && word="${word^}"
         out+="${out:+ }$word"
     done
-    rest=$(printf '%s' "$out" | sed -E 's/^([[:alpha:]]+) [0-9]{3,4} \1\b/\1/')
+    rest=$(printf '%s' "$out" | sed -E 's/^([[:alpha:]]+) [0-9]{3,4} \1([^[:alnum:]_]|$)/\1\2/')
 
     out="$tag"
     [[ -n "$date" ]] && out+="${out:+ }$date"
