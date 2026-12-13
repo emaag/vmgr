@@ -12,7 +12,9 @@
 #      if the drive drops mid-apply, wait for it and resume (--attempts times)
 #   5. catalog again if anything moved
 #
-# Plans live in <plans>/pending until they finish, then move to <plans>/done.
+# Plans live in <plans>/pending until they finish, then move to <plans>/done. A dry
+# run writes its plans to <plans>/dryrun instead, which later runs never apply.
+# Hashing is always off: organizing needs tags, not content hashes.
 # Moves are recorded for undo like any other operation. Only one run at a time
 # (a lock folder; a stale lock from a dead process is cleared).
 #
@@ -76,6 +78,9 @@ auto_run() {
     trap 'rm -rf "'"$plans"'/auto.lock"' RETURN
 
     local failed=0 moved_any=false plan root
+    # Organizing needs tags, not content hashes. Hashing reads every byte of every file
+    # (hours over a network share) and would make an --no-hash catalog look out of date.
+    local CATALOG_INCLUDE_HASH=false
 
     # 1. earlier unfinished plans
     shopt -s nullglob
@@ -97,10 +102,14 @@ auto_run() {
     catalog_drive "$dir" || { log_error "Cataloging failed"; return 1; }
 
     # 4. tasks
-    local task stamp count
+    local task stamp count outdir="$pending"
+    # a dry run's plans are for reading only: keeping them out of pending stops the next
+    # real run from applying something that was only a preview
+    [[ "$DRY_RUN" == true ]] && outdir="$plans/dryrun"
+    mkdir -p "$outdir" 2>/dev/null
     stamp="$(date +%Y%m%d-%H%M%S)"
     for task in ${AUTO_TASKS//,/ }; do
-        plan="$pending/${task}-${stamp}.plan"
+        plan="$outdir/${task}-${stamp}.plan"
         case "$task" in
             music)   music_plan "$dir" "$plan" ;;
             rename)  plan_video_rename "$dir" "$plan" ;;

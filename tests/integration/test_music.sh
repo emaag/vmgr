@@ -294,7 +294,8 @@ test_auto_dry_run_plans_but_moves_nothing() {
     DRY_RUN=true
     auto_run "$LIB" >/dev/null 2>&1
     assert_file_exists "$LIB/dl/a/1.mp3" "auto --dry-run: nothing moved"
-    assert_equals "1" "$(ls "$PLAN_DIR/pending" | wc -l | tr -d ' ')" "auto --dry-run: plan left for review"
+    assert_equals "1" "$(ls "$PLAN_DIR/dryrun" | wc -l | tr -d ' ')" "auto --dry-run: plan left for review"
+    assert_equals "0" "$(ls "$PLAN_DIR/pending" | wc -l | tr -d ' ')" "auto --dry-run: nothing left that a real run would apply"
     _teardown
 }
 
@@ -360,5 +361,16 @@ test_music_one_spelling_per_album_whatever_the_capitalization() {
     music_organize "$LIB" true >/dev/null 2>&1
     assert_equals "1" "$(find "$LIB" -maxdepth 2 -ipath '*weatherall/a pox*' -type d | wc -l | tr -d ' ')" "music: one album folder, not two"
     assert_file_exists "$LIB/Andrew Weatherall/A Pox On The Pioneers/03 - Three.mp3" "music: the common spelling wins"
+    _teardown
+}
+
+test_auto_does_not_hash_and_leaves_a_nohash_catalog_unchanged() {
+    _auto_setup
+    CATALOG_INCLUDE_HASH=true                 # the normal default
+    catalog_mount_point() { echo "$MP"; }
+    CATALOG_INCLUDE_HASH=false catalog_drive "$LIB" >/dev/null 2>&1
+    CATALOG_INCLUDE_HASH=true
+    local out; out=$(auto_run "$LIB" 2>&1 | _strip)
+    assert_not_contains "updated" "$out" "auto: a catalog scanned without hashes is not rescanned for hashes"
     _teardown
 }
