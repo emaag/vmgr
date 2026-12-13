@@ -23,7 +23,7 @@ alias vmgr='~/bin/vmgr'
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ```bash
 # Launch interactive menu
@@ -35,7 +35,7 @@ vmgr
 
 ---
 
-## 📋 Common Commands
+## Common Commands
 
 ### Always Test First!
 ```bash
@@ -77,7 +77,7 @@ vmgr duplicates /mnt/c/Users/Eric/Videos
 
 ---
 
-## 🔄 Workflows
+## Workflows
 
 ### New Collection Setup
 ```bash
@@ -106,7 +106,7 @@ vmgr workflow-clean /mnt/c/Users/Eric/Videos/Vixen
 
 ---
 
-## 📁 Path Formats
+## Path Formats
 
 ```bash
 # Windows path
@@ -121,7 +121,7 @@ vmgr rename /home/user/Videos
 
 ---
 
-## 🎯 Interactive Menu Navigation
+## Interactive Menu Navigation
 
 ```
 Main Menu                      (single keypress; Esc goes back)
@@ -141,7 +141,7 @@ Trash: Utilities > Empty Trash           |   vmgr --empty-trash [DAYS]
 
 ---
 
-## 📂 Directory Browser Keys
+## Directory Browser Keys
 
 ```
 ↑ ↓  move        →  open folder              ← / Backspace  up one level
@@ -174,7 +174,7 @@ vmgr reddit EarthPorn,CityPorn,pics ~/Pictures/reddit 100
 
 ---
 
-## 📊 After Operation
+## After Operation
 
 ### View Statistics
 - Displayed automatically after each operation
@@ -193,7 +193,7 @@ grep ERROR ~/.video-manager-logs/*.log
 
 ---
 
-## 🎬 Supported Video Formats
+## Supported Video Formats
 
 ```
 mp4, mkv, avi, mov, wmv, flv, webm, m4v, mpg, mpeg, 3gp
@@ -231,12 +231,12 @@ vmgr
 
 ---
 
-## 🛡️ Best Practices
+## Best Practices
 
 ### Before ANY Operation:
-1. ✅ **BACKUP your collection**
-2. ✅ **Run with --dry-run first**
-3. ✅ **Test on small folder first**
+1. **BACKUP your collection**
+2. **Run with --dry-run first**
+3. **Test on small folder first**
 
 ### Safety Checklist:
 ```bash
@@ -257,7 +257,7 @@ ls /path/to/videos | head -n 20
 
 ---
 
-## 🐛 Troubleshooting Quick Fixes
+## Troubleshooting Quick Fixes
 
 ### Permission Denied
 ```bash
@@ -286,7 +286,7 @@ vmgr --quiet rename /path/to/directory
 
 ---
 
-## 📞 Quick Help
+## Quick Help
 
 ```bash
 # Show help
@@ -302,7 +302,7 @@ vmgr
 
 ---
 
-## 🗂️ Multi-Drive Catalog
+## Multi-Drive Catalog
 
 ```bash
 vmgr catalog /mnt/d                    # scan a drive or folder (incremental)
@@ -323,7 +323,7 @@ Needs `jq`. Rescans skip unchanged files; offline drives stay searchable. Data: 
 
 ---
 
-## 🔗 Key File Locations
+## Key File Locations
 
 ```bash
 # Script
@@ -341,7 +341,7 @@ ls -t ~/.video-manager-logs/ | head -n 1
 
 ---
 
-## 💡 Example Workflows
+## Example Workflows
 
 ### Download Cleanup
 ```bash
@@ -372,20 +372,20 @@ vmgr duplicates /mnt/c/Users/Eric/Videos/OldCollection
 
 ---
 
-## 🎨 Understanding Output Colors
+## Understanding Output Colors
 
 | Color | Meaning |
 |-------|---------|
-| 🟢 Green | Success, completed |
-| 🔵 Blue | Information, processing |
-| 🟡 Yellow | Warning, attention needed |
-| 🔴 Red | Error, failed operation |
-| 🟣 Magenta | Section headers, operations |
-| 🔷 Cyan | Details, verbose info |
+| Green | Success, completed |
+| Blue | Information, processing |
+| Yellow | Warning, attention needed |
+| Red | Error, failed operation |
+| Magenta | Section headers, operations |
+| Cyan | Details, verbose info |
 
 ---
 
-## 📝 Log Entry Levels
+## Log Entry Levels
 
 | Level | Purpose |
 |-------|---------|
@@ -402,15 +402,15 @@ vmgr duplicates /mnt/c/Users/Eric/Videos/OldCollection
 
 ## ⚠️ Important Reminders
 
-1. 🔥 **Always backup before operations**
-2. 🧪 **Always dry run first on large collections**
-3. 📊 **Review statistics after operations**
-4. 📜 **Check logs for errors**
-5. ✅ **Verify a few files manually**
+1. **Always backup before operations**
+2. **Always dry run first on large collections**
+3. **Review statistics after operations**
+4. **Check logs for errors**
+5. **Verify a few files manually**
 
 ---
 
-## 🌟 One-Liners for Pros
+## One-Liners for Pros
 
 ```bash
 # Backup, dry run, execute pipeline
@@ -436,7 +436,7 @@ tail -f ~/.video-manager-logs/video-manager-$(date +%Y%m%d)*.log
 
 ---
 
-## 📚 Related Commands
+## Related Commands
 
 ```bash
 # Count videos

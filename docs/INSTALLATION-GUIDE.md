@@ -1,11 +1,11 @@
-# 🚀 VIDEO MANAGER ULTIMATE - BASH EDITION
+# VIDEO MANAGER ULTIMATE - BASH EDITION
 ## Installation & First Run Guide
 
 **Get started in 5 minutes!**
 
 ---
 
-## ✅ Prerequisites Check
+## Prerequisites Check
 
 Open your terminal and run these commands:
 
@@ -23,12 +23,12 @@ which find sed awk grep
 # Should show paths for all
 ```
 
-✅ **All checks passed?** Continue to installation!  
-❌ **Missing something?** See troubleshooting section below.
+**All checks passed?** Continue to installation!  
+**Missing something?** See troubleshooting section below.
 
 ---
 
-## 📦 Installation Steps
+## Installation Steps
 
 ### Step 1: Download & Prepare
 
@@ -81,11 +81,11 @@ vmgr --help
 # Should show usage information
 ```
 
-✅ **Installation complete!**
+**Installation complete!**
 
 ---
 
-## 🎯 First Run - Interactive Mode
+## First Run - Interactive Mode
 
 ### Launch the Script
 
@@ -137,7 +137,7 @@ If the preview looks right, press `y` twice. The files are renamed, and the summ
 
 ---
 
-## 🧪 First Run - Command Line Mode
+## First Run - Command Line Mode
 
 ### Test with a Small Folder
 
@@ -204,11 +204,11 @@ vmgr --undo-organize        # undoes the most recent logged operation
 
 Output is quiet by default; add `--verbose` to see every intermediate step per file.
 
-✅ **Success! The script is working perfectly.**
+**Success! The script is working perfectly.**
 
 ---
 
-## 📚 Next Steps
+## Next Steps
 
 ### Option 1: Process Your Real Collection
 
@@ -244,7 +244,7 @@ vmgr duplicates /mnt/c/Users/Eric/Videos
 
 ---
 
-## 🔍 Exploring Features
+## Exploring Features
 
 ### View System Information
 
@@ -290,7 +290,7 @@ cat ~/.video-manager-logs/video-manager-*.log | tail -n 50
 
 ---
 
-## 🎓 Learn the Workflows
+## Learn the Workflows
 
 ### Workflow: New Collection Setup
 
@@ -320,7 +320,7 @@ This will:
 
 ---
 
-## 📖 Documentation Quick Links
+## Documentation Quick Links
 
 ### Complete User Guide
 - Location: `~/Documents/VideoManager/USER-GUIDE.md`
@@ -388,7 +388,7 @@ DEFAULT_VIDEO_EXTENSIONS=("mp4" "mkv" "avi" "mov" "wmv" "flv" "webm" "m4v" "mpg"
 
 ---
 
-## 🔧 Troubleshooting Installation
+## Troubleshooting Installation
 
 ### Issue: "bash --version shows 3.x"
 
@@ -464,7 +464,7 @@ wsl.exe --shutdown
 
 ---
 
-## 💡 Tips for Success
+## Tips for Success
 
 1. **Start Small**
    - Test on 10-20 files first
@@ -493,7 +493,7 @@ wsl.exe --shutdown
 
 ---
 
-## 🎯 Common First Tasks
+## Common First Tasks
 
 ### Task 1: Rename One Studio Folder
 ```bash
@@ -528,7 +528,7 @@ vmgr workflow-clean /mnt/c/Users/Eric/Videos
 
 ---
 
-## 🚀 Advanced: Automation Setup
+## Advanced: Automation Setup
 
 ### Schedule Monthly Cleanup
 
@@ -560,7 +560,7 @@ rmdir "$DOWNLOAD_DIR"
 
 ---
 
-## 📞 Getting Help
+## Getting Help
 
 ### In the Script
 ```bash
@@ -594,7 +594,7 @@ ls -lth
 
 ---
 
-## ✅ Installation Checklist
+## Installation Checklist
 
 - [ ] Bash 4.0+ installed
 - [ ] sha256sum or shasum available
@@ -610,7 +610,7 @@ ls -lth
 
 ---
 
-## 🎉 You're Ready!
+## You're Ready!
 
 You now have a safe, undoable video management system at your fingertips!
 
@@ -627,7 +627,7 @@ vmgr --help             # Show help
 1. Process your first real folder
 2. Explore the interactive menu
 3. Set up automation (optional)
-4. Share with friends! 😊
+4. Share with friends! 
 
 ---
 
@@ -640,4 +640,4 @@ vmgr --help             # Show help
 
 ---
 
-*Happy organizing! 🎬*
+*Happy organizing! *

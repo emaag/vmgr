@@ -2,18 +2,18 @@
 
 Thank you for your interest in contributing to Video Manager Ultimate! We welcome contributions from the community.
 
-## 🎯 Ways to Contribute
+## Ways to Contribute
 
-- 🐛 Report bugs
-- 💡 Suggest new features
-- 📝 Improve documentation
-- 🔧 Submit code improvements
-- ✅ Add tests
-- 🌍 Add translations
+- Report bugs
+- Suggest new features
+- Improve documentation
+- Submit code improvements
+- Add tests
+- Add translations
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
 
@@ -50,7 +50,7 @@ Thank you for your interest in contributing to Video Manager Ultimate! We welcom
 
 ---
 
-## 🏗️ Project Structure
+## Project Structure
 
 ```
 vmgr/
@@ -75,7 +75,7 @@ vmgr/
 
 ---
 
-## 🧪 Testing
+## Testing
 
 ### Run All Tests
 
@@ -107,7 +107,7 @@ If you add new functionality, add corresponding tests to `test-modules.sh`.
 
 ---
 
-## 📝 Code Style
+## Code Style
 
 ### Shell Script Best Practices
 
@@ -158,7 +158,7 @@ If modifying or adding modules:
 
 ---
 
-## 🔀 Submitting Changes
+## Submitting Changes
 
 ### Commit Messages
 
@@ -247,7 +247,7 @@ Fixes #38
 
 ---
 
-## 🐛 Reporting Bugs
+## Reporting Bugs
 
 Use the bug report template and include:
 
@@ -261,7 +261,7 @@ Use the bug report template and include:
 
 ---
 
-## 💡 Suggesting Features
+## Suggesting Features
 
 Use the feature request template and include:
 
@@ -273,7 +273,7 @@ Use the feature request template and include:
 
 ---
 
-## 📜 Code of Conduct
+## Code of Conduct
 
 ### Our Standards
 
@@ -293,7 +293,7 @@ Use the feature request template and include:
 
 ---
 
-## 🏆 Recognition
+## Recognition
 
 Contributors will be:
 - Listed in release notes
@@ -302,7 +302,7 @@ Contributors will be:
 
 ---
 
-## 📞 Questions?
+## Questions?
 
 - Open a discussion on GitHub
 - Check existing issues
@@ -310,10 +310,10 @@ Contributors will be:
 
 ---
 
-## 📄 License
+## License
 
 By contributing, you agree that your contributions will be licensed under the MIT License.
 
 ---
 
-**Thank you for contributing to Video Manager Ultimate!** 🎉
+**Thank you for contributing to Video Manager Ultimate!** 

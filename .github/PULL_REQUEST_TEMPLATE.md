@@ -1,21 +1,21 @@
-## 📝 Description
+## Description
 
 <!-- Provide a brief description of your changes -->
 
-## 🎯 Type of Change
+## Type of Change
 
 <!-- Mark the relevant option with an "x" -->
 
-- [ ] 🐛 Bug fix (non-breaking change which fixes an issue)
+- [ ] Bug fix (non-breaking change which fixes an issue)
 - [ ] ✨ New feature (non-breaking change which adds functionality)
-- [ ] 💥 Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] 📝 Documentation update
-- [ ] 🎨 Code style update (formatting, renaming)
+- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Documentation update
+- [ ] Code style update (formatting, renaming)
 - [ ] ♻️ Code refactoring (no functional changes)
 - [ ] ⚡ Performance improvement
-- [ ] ✅ Test update
+- [ ] Test update
 
-## 🔗 Related Issues
+## Related Issues
 
 <!-- Link related issues here -->
 
@@ -23,7 +23,7 @@ Closes #
 Fixes #
 Relates to #
 
-## 🧪 Testing
+## Testing
 
 <!-- Describe the tests you ran and how to reproduce them -->
 
@@ -41,11 +41,11 @@ Relates to #
 ./video-manager-ultimate.sh --version
 ```
 
-## 📸 Screenshots
+## Screenshots
 
 <!-- If applicable, add screenshots to demonstrate the changes -->
 
-## ✅ Checklist
+## Checklist
 
 - [ ] My code follows the project's style guidelines
 - [ ] I have performed a self-review of my own code
@@ -56,6 +56,6 @@ Relates to #
 - [ ] New and existing unit tests pass locally with my changes
 - [ ] Any dependent changes have been merged and published
 
-## 📋 Additional Notes
+## Additional Notes
 
 <!-- Add any additional notes, context, or considerations for reviewers -->

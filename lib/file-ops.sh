@@ -326,7 +326,13 @@ tidy_filename() {
         [[ "$slug" == true && "$word" == "${word,,}" ]] && word="${word^}"
         out+="${out:+ }$word"
     done
-    rest=$(printf '%s' "$out" | sed -E 's/^([[:alpha:]]+) [0-9]{3,4} \1\b/\1/')
+    # a repeated leading name around a number is dropped ("Ann 123 Ann" -> "Ann")
+    # done in bash: macOS sed has no back-references in extended patterns
+    rest="$out"
+    if [[ "$out" =~ ^([[:alpha:]]+)\ [0-9]{3,4}\ (.*)$ ]]; then
+        word="${BASH_REMATCH[1]}"; bare="${BASH_REMATCH[2]}"
+        [[ "$bare" == "$word" || "$bare" == "$word"[^[:alnum:]_]* ]] && rest="$bare"
+    fi
 
     out="$tag"
     [[ -n "$date" ]] && out+="${out:+ }$date"

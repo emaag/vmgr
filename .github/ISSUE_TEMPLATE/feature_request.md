@@ -6,21 +6,21 @@ labels: enhancement
 assignees: ''
 ---
 
-## 💡 Feature Description
+## Feature Description
 
 A clear and concise description of the feature you'd like to see.
 
-## 🎯 Problem / Use Case
+## Problem / Use Case
 
 What problem does this feature solve? What use case does it address?
 
 Example: "I'm always frustrated when..."
 
-## 🔧 Proposed Solution
+## Proposed Solution
 
 How do you think this should work?
 
-## 🌟 Benefits
+## Benefits
 
 Why would this be valuable to users?
 
@@ -28,31 +28,31 @@ Why would this be valuable to users?
 - Benefit 2
 - Benefit 3
 
-## 📝 Implementation Ideas
+## Implementation Ideas
 
 If you have ideas on how to implement this:
 
 - Option A: ...
 - Option B: ...
 
-## 🔀 Alternatives Considered
+## Alternatives Considered
 
 What alternative solutions or features have you considered?
 
-## 📸 Mockups / Examples
+## Mockups / Examples
 
 If applicable, add mockups, screenshots, or examples from other tools.
 
-## 🤝 Willingness to Contribute
+## Willingness to Contribute
 
 - [ ] I'd be willing to implement this feature myself
 - [ ] I'd be willing to help test this feature
 - [ ] I just want to suggest it
 
-## 🔗 Related Issues
+## Related Issues
 
 Link any related issues or PRs here.
 
-## 📋 Additional Context
+## Additional Context
 
 Add any other context or information about the feature request.
