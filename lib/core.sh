@@ -15,6 +15,10 @@
 ################################################################################
 
 # Script metadata
+# bash 5.2 replaces & in ${var//pattern/text} with the matched text, which mangles
+# titles like "Girls & Boys"; keep replacement text literal
+shopt -u patsub_replacement 2>/dev/null || true
+
 readonly SCRIPT_VERSION="1.12.0"
 readonly SCRIPT_NAME="Video Manager Ultimate - Bash Edition"
 readonly SCRIPT_DATE="2026-11-21"
