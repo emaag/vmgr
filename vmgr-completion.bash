@@ -9,7 +9,7 @@ _vmgr_completion() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
     # Main commands
-    local commands="rename flatten cleanup duplicates similar covers junk subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup"
+    local commands="rename flatten cleanup duplicates similar covers junk music music-plan rename-plan flatten-plan plan-apply subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup"
 
     # Special commands (prefixed with --)
     local special_commands="--organize --undo-organize --list-undo --empty-trash"
@@ -55,6 +55,9 @@ _vmgr_completion() {
         --make-covers
         --cover-position
         --cover-width
+        --music-pattern
+        --plan-file
+        --music-dest
         --all-folders
         --with-videos-only
         --cover-case
@@ -131,13 +134,17 @@ _vmgr_completion() {
             COMPREPLY=()
             return 0
             ;;
-        --cover-report)
+        --cover-report|--plan-file)
             COMPREPLY=( $(compgen -f -- ${cur}) )
             return 0
             ;;
-        --organize-target|--organize-search)
+        --organize-target|--organize-search|--music-dest)
             # After organize options, complete directories
             COMPREPLY=( $(compgen -d -- ${cur}) )
+            return 0
+            ;;
+        plan-apply)
+            COMPREPLY=( $(compgen -f -- ${cur}) )
             return 0
             ;;
         vmgr|video-manager-ultimate.sh|./video-manager-ultimate.sh)
@@ -145,7 +152,7 @@ _vmgr_completion() {
             COMPREPLY=( $(compgen -W "${commands} ${options}" -- ${cur}) )
             return 0
             ;;
-        rename|flatten|cleanup|duplicates|similar|covers|junk|subtitles|workflow-new|workflow-clean|catalog)
+        rename|flatten|cleanup|duplicates|similar|covers|junk|music|music-plan|rename-plan|flatten-plan|subtitles|workflow-new|workflow-clean|catalog)
             # After a command, offer directory completion
             COMPREPLY=( $(compgen -d -- ${cur}) )
             return 0
