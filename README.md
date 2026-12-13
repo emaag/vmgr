@@ -2,39 +2,6 @@
 
 **Cross-platform video file management and organization tool for Linux, macOS, Windows (Git Bash), and WSL.**
 
-[![Version](https://img.shields.io/badge/version-1.12.0-blue.svg)](https://github.com/emaag/vmgr/releases/tag/v1.12.0)
-[![CI](https://github.com/emaag/vmgr/workflows/CI/badge.svg)](https://github.com/emaag/vmgr/actions)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Bash](https://img.shields.io/badge/bash-4.0%2B-brightgreen.svg)](https://www.gnu.org/software/bash/)
-[![Tests](https://img.shields.io/badge/tests-798%2F798%20passing-success.svg)](tests/)
-[![Modular](https://img.shields.io/badge/architecture-modular-orange.svg)](CHANGELOG.md)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20WSL-lightgrey.svg)](#setup-instructions)
-
-### Status at a glance — v1.12.0: Cover Art, Junk Cleanup and Speed
-
-| Change | State |
-|--------|-------|
-| `vmgr covers`: report folders with no `folder.jpg`; `--make-covers` creates them from an image or a video frame | ✅ Shipped |
-| `vmgr junk`: find leftover `.nfo`, `.parts`, `Thumbs.db` and similar; `--apply` moves them to the undoable trash | ✅ Shipped |
-| Much faster duplicates (size and partial-hash prefilter) and organize (one scan; 329 s to 22 s on 3,000 files) | ✅ Shipped |
-| Cover Art Check and Junk Cleanup entries on the main menu | ✅ Shipped |
-| Multi-drive catalog: incremental scans, search that works for unplugged drives, duplicates across drives | ✅ Shipped |
-| Multi-drive catalog: incremental scans, search that works for unplugged drives, duplicates across drives | ✅ Shipped |
-| Guided Reddit API setup that checks the login before saving; galleries and full-speed downloads | ✅ Shipped |
-| Reddit downloader no longer leaves empty folders and explains why nothing downloaded | ✅ Shipped |
-| Duplicates are moved to an undoable `.vmgr-trash` (Empty Trash deletes them for good) | ✅ Shipped |
-| Whisper filler cues removed; silent videos reported as "no speech" | ✅ Shipped |
-| Batch Subtitle Generation with the folder queue and per-folder results | ✅ Shipped |
-| Undo for renames and flattens (single and batch) | ✅ Shipped |
-| Batch Processing with a folder queue, preview, confirmation and per-folder results | ✅ Shipped |
-| Redesigned interface: framed header, single-key menus, themed directory browser | ✅ Shipped |
-| Progress bars and a summary card after every operation | ✅ Shipped |
-| Quiet output by default (`--verbose` for detail); `NO_COLOR` and ASCII fallbacks | ✅ Shipped |
-| Subtitle generation (OpenAI Whisper backend, GPU, parallel jobs, skip-existing, dry-run) | ✅ Shipped |
-| 965-test automated suite, including pseudo-terminal tests of the menus and browser | ✅ Shipped |
-
-[See the changelog →](CHANGELOG.md)
-
 ## Table of Contents
 
 - [Setup Instructions](#setup-instructions)
@@ -65,7 +32,7 @@ chmod +x video-manager-ultimate.sh
 
 ## Features
 
-### Core Operations (Implemented)
+### Core Operations
 
 - **File Renaming** — bracket notation formatting (`[Studio] filename.mp4`), with undo
 - **Directory Flattening** — move files from subdirectories to top level, with undo
