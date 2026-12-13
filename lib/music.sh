@@ -160,6 +160,28 @@ _music_decide() {
     local dest_root="$1"
     local -A group_artists=() group_count=() group_maxdisc=() taken=()
     local i n=${#files[@]} base stem key
+    # One spelling per artist and per album, whatever the capitalization ("A Pox On The
+    # Pioneers" / "A Pox on the Pioneers" on different tracks would otherwise become two
+    # folders): the spelling most files use wins, the first seen on a tie.
+    local -A sp_count=() sp_best=() sp_bestn=()
+    local v k c
+    for (( i = 0; i < n; i++ )); do
+        for v in "${t_artist[$i]}" "${t_aartist[$i]}"; do
+            [[ -n "$v" ]] || continue
+            k="a|${v,,}"; c=$(( ${sp_count["$k|$v"]:-0} + 1 )); sp_count["$k|$v"]=$c
+            (( c > ${sp_bestn[$k]:-0} )) && { sp_bestn[$k]=$c; sp_best[$k]="$v"; }
+        done
+        v="${t_album[$i]}"
+        if [[ -n "$v" ]]; then
+            k="b|${v,,}"; c=$(( ${sp_count["$k|$v"]:-0} + 1 )); sp_count["$k|$v"]=$c
+            (( c > ${sp_bestn[$k]:-0} )) && { sp_bestn[$k]=$c; sp_best[$k]="$v"; }
+        fi
+    done
+    for (( i = 0; i < n; i++ )); do
+        [[ -z "${t_artist[$i]}" ]]  || t_artist[i]="${sp_best["a|${t_artist[$i],,}"]}"
+        [[ -z "${t_aartist[$i]}" ]] || t_aartist[i]="${sp_best["a|${t_aartist[$i],,}"]}"
+        [[ -z "${t_album[$i]}" ]]   || t_album[i]="${sp_best["b|${t_album[$i],,}"]}"
+    done
     for (( i = 0; i < n; i++ )); do
         [[ -n "${t_album[$i]}" ]] || continue
         key="${files[$i]%/*}|${t_album[$i]}"

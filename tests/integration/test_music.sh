@@ -351,3 +351,14 @@ test_drive_check_gives_up_on_a_hung_mount() {
     _plan_drive_online "$LIB" 5; assert_equals "0" "$?" "drive check: a healthy folder is online"
     _teardown
 }
+
+test_music_one_spelling_per_album_whatever_the_capitalization() {
+    _setup
+    _mk "$LIB/cap/1.mp3" artist="Andrew Weatherall" album="A Pox On The Pioneers" title="One" track=1
+    _mk "$LIB/cap/2.mp3" artist="Andrew Weatherall" album="A Pox On The Pioneers" title="Two" track=2
+    _mk "$LIB/cap/3.mp3" artist="andrew weatherall" album="A Pox on the Pioneers" title="Three" track=3
+    music_organize "$LIB" true >/dev/null 2>&1
+    assert_equals "1" "$(find "$LIB" -maxdepth 2 -ipath '*weatherall/a pox*' -type d | wc -l | tr -d ' ')" "music: one album folder, not two"
+    assert_file_exists "$LIB/Andrew Weatherall/A Pox On The Pioneers/03 - Three.mp3" "music: the common spelling wins"
+    _teardown
+}
