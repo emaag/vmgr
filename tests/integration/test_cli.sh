@@ -180,3 +180,49 @@ test_default_profile_applies_and_flags_win() {
     assert_file_exists "$TEST_TMPDIR/m/studio one.mp4" "cli: --dry-run wins over the saved profile"
     _teardown
 }
+
+test_help_command() {
+    _setup
+    _vmgr help
+    assert_equals "0" "$RC" "help: exits 0"
+    assert_contains "START HERE" "$OUT" "help: the short guide"
+    assert_not_contains "--punctuation" "$OUT" "help: not the whole manual"
+    _vmgr help rename
+    assert_contains "--pattern <name>" "$OUT" "help rename: its options"
+    assert_not_contains "--backend" "$OUT" "help rename: not those of subtitles"
+    _vmgr help nonsense-xyz
+    assert_equals "1" "$RC" "help: an unknown command exits 1"
+    # commands of every kind in the manual can be explained
+    local cmd missing=""
+    for cmd in $(HOME="$TEST_TMPDIR" bash "$VMGR_MAIN" --help 2>/dev/null </dev/null | sed $'s/\033\\[[0-9;]*m//g' | sed -n '/^COMMANDS:/,/^$/ s/^    \([a-z][a-z-]*\).*/\1/p' | sort -u); do
+        case "$cmd" in rename|health|catalog-export|reddit-setup|plan-apply|batch) _vmgr help "$cmd"; [[ "$RC" == 0 ]] || missing+=" $cmd" ;; esac
+    done
+    assert_equals "" "$missing" "help: explains the commands of the manual"
+    _teardown
+}
+
+test_typo_gets_a_suggestion() {
+    _setup
+    _vmgr renme "$TEST_TMPDIR/m"
+    assert_equals "1" "$RC" "typo: exits 1"
+    assert_matches "Did you mean: [^ ]+ rename" "$OUT" "typo: the nearest command"
+    assert_equals "true" "$( (( $(wc -l <<< "$OUT") < 8 )) && echo true)" "typo: a few lines, not the manual"
+    _vmgr --dryrun rename "$TEST_TMPDIR/m"
+    assert_contains "--dry-run" "$OUT" "typo: the nearest option"
+    _vmgr dupes "$TEST_TMPDIR/m"
+    assert_matches "Did you mean: [^ ]+ duplicates" "$OUT" "typo: a common other word"
+    _vmgr qqqqqqqq
+    assert_not_contains "Did you mean" "$OUT" "typo: no wild guesses"
+    _teardown
+}
+
+test_folder_alone_opens_the_menu() {
+    _setup
+    _vmgr "$TEST_TMPDIR/m"
+    assert_contains "MAIN MENU" "$OUT" "folder: opens the menu"
+    assert_contains "/m " "$OUT" "folder: which shows it as chosen"
+    _vmgr "$TEST_TMPDIR/nope"
+    assert_equals "1" "$RC" "folder: a missing one exits 1"
+    assert_contains "Directory does not exist" "$OUT" "folder: and says so"
+    _teardown
+}

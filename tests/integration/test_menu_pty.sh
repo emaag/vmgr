@@ -259,3 +259,12 @@ test_pty_menu_taller_than_the_terminal() {
     assert_equals "1" "$(DRV_ROWS=12 DRV_FIND='Quit' _drive '\x1b[A')" "menu: and scrolls to it"
     _teardown
 }
+
+test_pty_help_and_shortcuts() {
+    _setup
+    assert_equals "1|1" "$(DRV_FIND='HELP,Try these three' _drive '?')" "menu: ? explains the main menu"
+    assert_equals "1|2" "$(DRV_FIND='exactly the same contents,DUPLICATE DETECTION' _drive '3?x')" "menu: ? explains a submenu and goes back to it"
+    assert_matches '^[1-9]' "$(DRV_FIND='Dry run ON' _drive 'd')" "menu: D turns dry run on"
+    assert_equals "1|1" "$(DRV_FIND='UNDO LAST CHANGE,No undo log found' _drive 'u')" "menu: U is undo"
+    _teardown
+}

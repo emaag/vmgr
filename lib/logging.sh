@@ -166,8 +166,10 @@ end_operation() {
     local undo_n
     undo_n="$(undo_recorded_count)"
     if (( undo_n > 0 )); then
+        local how="Press U on the main menu to put them back."
+        [[ "${INTERACTIVE:-false}" == true ]] || how="Put them back with: $(basename "$0") --undo-organize"
         printf '  %s%s%s\n\n' "${UI_DIM:-$COLOR_CYAN}" \
-            "Undo: ${undo_n} change$( (( undo_n == 1 )) || echo s) recorded. Utilities > Undo Last Operation puts them back." "$COLOR_RESET"
+            "Undo: ${undo_n} change$( (( undo_n == 1 )) || echo s) recorded. $how" "$COLOR_RESET"
     fi
 
     log_message "OPERATION" "Completed: $CURRENT_OPERATION (Duration: ${minutes}m ${seconds}s)"

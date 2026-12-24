@@ -95,6 +95,12 @@ validate_directory() {
     # Convert Windows path to WSL path if needed (uses platform.sh function)
     if [[ "$(type -t convert_to_wsl_path)" == "function" ]]; then
         dir=$(convert_to_wsl_path "$dir")
+        local drive; drive="$(unmounted_windows_drive "$dir")"
+        if [[ -n "$drive" ]]; then
+            log_error "Drive $drive: is not mounted in WSL, so its files cannot be seen here."
+            echo "  Mount it with: sudo mkdir -p /mnt/${drive,,} && sudo mount -t drvfs $drive: /mnt/${drive,,} -o uid=$(id -u),gid=$(id -g)" >&2
+            return 1
+        fi
     fi
 
     if [[ ! -d "$dir" ]]; then

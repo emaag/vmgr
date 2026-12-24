@@ -76,6 +76,7 @@ load_module "reddit.sh"
 load_module "theme.sh"
 load_module "browser.sh"
 load_module "gallery.sh"
+load_module "help.sh"
 load_module "ui.sh"
 
 # Initialize core module
@@ -92,11 +93,12 @@ stty echo 2>/dev/null || true
 ################################################################################
 
 show_usage() {
+    local me; me="$(basename "$0")"
     cat << EOF
 ${COLOR_BOLD}$SCRIPT_NAME v$SCRIPT_VERSION${COLOR_RESET}
 
 ${COLOR_BOLD}USAGE:${COLOR_RESET}
-    $0 [OPTIONS] [COMMAND] [DIRECTORY]
+    $me [OPTIONS] [COMMAND] [DIRECTORY]
 
 ${COLOR_BOLD}OPTIONS:${COLOR_RESET}
     -h, --help              Show this help message
@@ -266,41 +268,41 @@ ${COLOR_BOLD}REDDIT OPTIONS:${COLOR_RESET}
 
 ${COLOR_BOLD}EXAMPLES:${COLOR_RESET}
     # Interactive menu
-    $0
+    $me
 
     # Rename files in directory
-    $0 rename /mnt/c/Users/Eric/Videos
+    $me rename /mnt/c/Users/Eric/Videos
 
     # Dry run before making changes
-    $0 --dry-run rename /mnt/c/Users/Eric/Videos
+    $me --dry-run rename /mnt/c/Users/Eric/Videos
 
     # Find duplicates
-    $0 duplicates /mnt/c/Users/Eric/Videos
+    $me duplicates /mnt/c/Users/Eric/Videos
 
     # Generate subtitles (basic)
-    $0 --model base subtitles /mnt/c/Users/Eric/Videos
+    $me --model base subtitles /mnt/c/Users/Eric/Videos
 
     # Generate with GPU and parallel processing
-    $0 --gpu --parallel 4 --model medium subtitles /mnt/c/Videos
+    $me --gpu --parallel 4 --model medium subtitles /mnt/c/Videos
 
     # Generate with speaker diarization
-    $0 --prompt "Names: Kubernetes, Grafana" --model small subtitles /mnt/c/Videos
+    $me --prompt "Names: Kubernetes, Grafana" --model small subtitles /mnt/c/Videos
 
     # Full workflow for new collection
-    $0 workflow-new /mnt/c/Users/Eric/Videos
+    $me workflow-new /mnt/c/Users/Eric/Videos
 
     # Organize files by subfolder names
-    $0 --organize-target /path/to/folders --organize-search /path/to/search --organize
+    $me --organize-target /path/to/folders --organize-search /path/to/search --organize
 
     # Undo last organize operation
-    $0 --undo-organize
+    $me --undo-organize
 
     # List all available undo operations
-    $0 --list-undo
+    $me --list-undo
 
     # Catalog a drive, then search it even when the drive is unplugged
-    $0 catalog /mnt/d
-    $0 catalog-search "season 2" video
+    $me catalog /mnt/d
+    $me catalog-search "season 2" video
 
 ${COLOR_BOLD}SUPPORTED VIDEO FORMATS:${COLOR_RESET}
     mp4, mkv, avi, mov, wmv, flv, webm, m4v, mpg, mpeg, 3gp
@@ -329,6 +331,12 @@ parse_arguments() {
             -v|--version)
                 show_version
                 exit 0
+                ;;
+            help)
+                if [[ -z "${2:-}" ]]; then show_quick_help; exit 0; fi
+                show_command_help "$2" && exit 0
+                cli_unknown "$2"
+                exit 1
                 ;;
             -d|--dry-run)
                 DRY_RUN=true
@@ -824,8 +832,14 @@ parse_arguments() {
                 fi
                 ;;
             *)
-                log_error "Unknown option: $1"
-                show_usage
+                # a folder on its own opens the menu with it chosen
+                if [[ -z "$command" && "$1" != -* && -d "$(convert_to_wsl_path "$1")" ]]; then
+                    TARGET_FOLDER="$(validate_directory "$1")" || exit 1
+                    TARGET_FOLDER="$(cd "$TARGET_FOLDER" && pwd)" || exit 1
+                    shift
+                    continue
+                fi
+                cli_unknown "$1"
                 exit 1
                 ;;
         esac
@@ -848,7 +862,7 @@ parse_arguments() {
 
         if [[ -z "$directory" ]]; then
             log_error "No directory specified for command: $command"
-            echo "Usage: $(basename "$0") $command <directory>   (see $(basename "$0") --help)" >&2
+            echo "Usage: $(basename "$0") $command <directory>   (see $(basename "$0") help $command)" >&2
             exit 1
         fi
 

@@ -388,7 +388,7 @@ show_library_glance() {
     local root line key value movies=0 size=0 covers=0 details=0 of="" bar plain favs missing
     root="$(ui_pref library)"
     if [[ -z "$root" ]]; then
-        printf '  %sTo see your library here: Movie Library (L), My library folder (M)%s\n\n' "$UI_DIM" "$COLOR_RESET"
+        printf '  %sNew here? Press ? for a short guide. To see your library here: L, then M%s\n\n' "$UI_DIM" "$COLOR_RESET"
         return 0
     fi
     while IFS='=' read -r key value; do

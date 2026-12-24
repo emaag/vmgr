@@ -309,3 +309,14 @@ test_covers_menu_check_offers_to_create() {
     assert_not_contains "Nothing to report" "$out" "covers menu: never \"Nothing to report\""
     _teardown
 }
+
+test_picker_starts_on_the_same_number() {
+    command -v jq >/dev/null 2>&1 || { assert_equals 1 1 "picker: skipped (no jq)"; return; }
+    local start TPDB_PICK_NAME="full/Some Series 16"
+    local -a TPDB_PICK=('{"title":"Some Series 9"}' '{"title":"Some Series 19"}' '{"title":"Some Serie 16"}')
+    _tpdb_pick_start start; assert_equals "3" "$start" "picker: part 16, not the first in the list"
+    TPDB_PICK_NAME="Some Series 7"; _tpdb_pick_start start; assert_equals "S" "$start" "picker: none of these when the part is missing"
+    TPDB_PICK_NAME="Some Series 09 (2020)"; _tpdb_pick_start start; assert_equals "1" "$start" "picker: leading zeros and the year do not count"
+    TPDB_PICK=('{"title":"Heat 2"}' '{"title":"Heat"}'); TPDB_PICK_NAME="Heat"
+    _tpdb_pick_start start; assert_equals "2" "$start" "picker: no number is not part 2"
+}

@@ -256,9 +256,32 @@ _tpdb_art_menu() {
     ui_prompt "Number of the movie, any other key goes back"
 }
 
+# The numbers in $1 without a year in brackets, "Movie 06 (2019)" -> " 6", into $2
+_tpdb_numbers() {
+    local _t="$1" _n="" _year='\((19|20)[0-9][0-9]\)'
+    while [[ "$_t" =~ $_year ]]; do _t="${_t/"${BASH_REMATCH[0]}"/ }"; done
+    while [[ "$_t" =~ ([0-9]+)(.*) ]]; do _n+=" $(( 10#${BASH_REMATCH[1]} ))"; _t="${BASH_REMATCH[2]}"; done
+    printf -v "$2" '%s' "$_n"
+}
+
+# The item of the movie picker to start on, into $1: the first movie with the same numbers
+# in its title (part 16 is not part 9), or "None of these" when there is none.
+_tpdb_pick_start() {
+    local _want _have _i _title
+    _tpdb_numbers "${TPDB_PICK_NAME##*/}" _want
+    printf -v "$1" '%s' S
+    for _i in "${!TPDB_PICK[@]}"; do
+        _title="$(jq -r '.title // ""' <<< "${TPDB_PICK[$_i]}" | tr -d '\r')"
+        _tpdb_numbers "$_title" _have
+        [[ "$_have" == "$_want" ]] && { printf -v "$1" '%s' $(( _i + 1 )); return 0; }
+    done
+    return 0
+}
+
 # Ask which of the movies in TPDB_PICK it is. Sets TPDB_HIT; returns 1 when none.
 _tpdb_pick() {
-    local choice rows=0 room=0 TPDB_ART=() TPDB_ART_FITS=0
+    local choice start rows=0 room=0 TPDB_ART=() TPDB_ART_FITS=0
+    _tpdb_pick_start start
     if [[ -t 1 ]] && ui_pictures_on; then
         rows="$(tput lines 2>/dev/null || echo 24)"
         room=$(( rows - 19 - ${#TPDB_PICK[@]} ))
@@ -269,7 +292,7 @@ _tpdb_pick() {
         _tpdb_art "$room"
     fi
     while true; do
-        ui_pick choice _tpdb_pick_menu || { TPDB_CHOOSE=false; return 1; }
+        ui_pick choice _tpdb_pick_menu "$start" || { TPDB_CHOOSE=false; return 1; }
         case "$choice" in
             s|S) return 1 ;;
             v|V)

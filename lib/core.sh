@@ -516,12 +516,13 @@ run_menu_loop() {
 
     while true; do
         # Display the menu
-        if declare -F ui_draw >/dev/null; then ui_draw "$menu_func"; else "$menu_func"; fi
+        if declare -F ui_draw >/dev/null; then UI_HELP_KEY=1 ui_draw "$menu_func"; else "$menu_func"; fi
 
         # Read user choice: one keypress when the theme module is loaded
         if [[ "$(type -t ui_read_choice)" == "function" ]]; then
             ui_read_choice choice || break
             [[ "$choice" == ESC ]] && choice=b
+            if [[ "$choice" == '?' ]] && declare -F ui_help >/dev/null; then ui_help "$menu_func"; continue; fi
         else
             read -r choice || break
         fi

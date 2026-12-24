@@ -25,8 +25,8 @@ show_header() {
 
     local dry_plain dry_styled folder folder_styled
     if [[ "$DRY_RUN" == true ]]; then
-        dry_plain="${UI_DOT_ON} Dry run ON"
-        dry_styled="${UI_WARN}${UI_DOT_ON} Dry run ON${COLOR_RESET}"
+        dry_plain="${UI_DOT_ON} Dry run ON, nothing will be changed"
+        dry_styled="${UI_WARN}${dry_plain}${COLOR_RESET}"
     else
         dry_plain="${UI_DOT_OFF} Dry run OFF"
         dry_styled="${UI_DIM}${UI_DOT_OFF} Dry run OFF${COLOR_RESET}"
@@ -65,13 +65,15 @@ show_main_menu() {
     ui_item 2 "Subtitle Generation"  "Generate, edit, translate"
     ui_item 3 "Duplicate Detection"  "Find and remove duplicates"
     ui_item 4 "Multi-Drive Catalog"  "Scan drives, search media"
-    ui_item 5 "Utilities"            "Logs, system info, testing"
+    ui_item 5 "Utilities"            "Undo, trash, logs, system info"
     ui_item 6 "Settings"             "Options and preferences"
     ui_item 7 "Reddit Downloader"    "Images from a subreddit"
     ui_item 8 "Cover Art Check"      "Find folders missing folder.jpg"
-    ui_item 9 "Junk Cleanup"         ".nfo, .url, leftovers"
+    ui_item 9 "Junk Cleanup"         "What downloads leave behind: .nfo, .url"
     ui_item L "Movie Library"        "Names, details, health"
     ui_item M "Music & Offline Plans" "Organize by tags, plan for a dropping drive"
+    echo ""
+    UI_HINT_INDENT="  " ui_hint_line F "choose folder" D "dry run on/off" U "undo last change" "?" "help"
     echo ""
     ui_item Q "Quit" "" back
     ui_prompt "Choose"
@@ -82,10 +84,10 @@ show_single_operations_menu() {
 
     ui_title "FILE OPERATIONS"
     ui_item 1 "Rename Files" "$(rename_options_summary)"
-    ui_item 2 "Remove Dashes"
-    ui_item 3 "Fix Bracket Spacing"
-    ui_item 4 "Flatten Directory" "Move All to Top"
-    ui_item 5 "Full Cleanup" "All Operations"
+    ui_item 2 "Remove Dashes" "Studio - title ${SYMBOL_ARROW} Studio title"
+    ui_item 3 "Fix Bracket Spacing" "[Studio]title ${SYMBOL_ARROW} [Studio] title"
+    ui_item 4 "Flatten Directory" "Move videos out of subfolders"
+    ui_item 5 "Full Cleanup" "Rename, then list duplicates"
     ui_item 6 "Image Operations" "Convert to JPG ${SYMBOL_ARROW}"
     echo ""
     ui_section "More"
@@ -233,9 +235,13 @@ show_duplicate_menu() {
     show_header
 
     ui_title "DUPLICATE DETECTION"
-    ui_item 1 "Find Duplicates" "Report Only"
-    ui_item 2 "Find and Delete Duplicates"
-    ui_item 3 "Find Duplicates" "Dry Run"
+    ui_item 1 "Find Duplicates" "Lists them, changes nothing"
+    if [[ "${ENABLE_UNDO:-true}" == true ]]; then
+        ui_item 2 "Find and Remove Duplicates" "Keeps one, trashes the rest (Undo restores)"
+    else
+        ui_item 2 "Find and Delete Duplicates" "Keeps one. Undo is off: gone for good"
+    fi
+    ui_item 3 "Preview the Removal" "Shows which copy would stay"
     echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
@@ -487,13 +493,13 @@ show_utilities_menu() {
     show_header
 
     ui_title "UTILITIES"
-    ui_item 1 "Organize by Subfolder Names"
-    ui_item 2 "List Undo Operations"
+    ui_item 1 "Organize by Subfolder Names" "Move videos into the folder they are named after"
+    ui_item 2 "List Undo Operations" "What can be undone"
     ui_item 3 "Undo Last Operation" "Renames, flattens, conversions, organize"
     ui_item 4 "View Last 50 Log Entries"
     ui_item 5 "Open Log Directory"
-    ui_item 6 "Test Filename Transformation"
-    ui_item 7 "Display System Information"
+    ui_item 6 "Test Filename Transformation" "Try a name, no file needed"
+    ui_item 7 "Display System Information" "Versions, and which tools are missing"
     ui_item 8 "Empty Trash" "Delete trashed duplicates for good"
     echo ""
     ui_item B "Back to Main Menu" "" back
@@ -536,17 +542,17 @@ show_settings_menu() {
     print_toggle_setting "Verbose Output" "$VERBOSE"
     ui_kv "Log Directory" "$LOG_DIR"
     echo ""
-    ui_item 1 "Toggle Dry Run Mode"
-    ui_item 2 "Toggle Verbose Output"
+    ui_item 1 "Toggle Dry Run Mode" "Show what would happen, change nothing"
+    ui_item 2 "Toggle Verbose Output" "Show every step per file"
     ui_item 3 "View Supported Extensions"
-    ui_item 4 "Granular Controls"
+    ui_item 4 "Granular Controls" "Ask per file, filters, undo on/off"
     ui_item 5 "Organize Settings"
     ui_item T "Colour theme" "${UI_THEME}"
     local _pics=false; [[ "$(ui_pref covers)" != off ]] && _pics=true
     ui_item_toggle C "Covers in the terminal" "$_pics"
     echo ""
     ui_section "Profiles"
-    ui_item 6 "Save Configuration"  "" toggle
+    ui_item 6 "Save Configuration"  "Name it default to always use it" toggle
     ui_item 7 "Load Configuration"  "" toggle
     ui_item 8 "List Profiles"       "" toggle
     ui_item 9 "Delete Profile"      "" toggle
@@ -623,10 +629,12 @@ show_granular_controls_menu() {
 
 # Show count + sample of affected files and ask for confirmation.
 # $1 = operation label, $2 = directory, $3 = "deep" for flatten (mindepth 2)
+# $4 = function that prints the new name of a file: then the new names are shown
 confirm_destructive_op() {
     local op_label="$1"
     local directory="$2"
     local depth_mode="${3:-shallow}"
+    local name_fn="${4:-}"
 
     local count
     if [[ "$depth_mode" == "deep" ]]; then
@@ -637,7 +645,8 @@ confirm_destructive_op() {
     count=${count:-0}
 
     echo ""
-    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} will affect ${COLOR_BOLD}${count}${COLOR_RESET} $( (( count == 1 )) && echo file || echo files) in:"
+    local will="will affect"; [[ -n "$name_fn" ]] && will="will check"
+    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} $will ${COLOR_BOLD}${count}${COLOR_RESET} $( (( count == 1 )) && echo file || echo files) in:"
     echo -e "  ${COLOR_WHITE}${directory}${COLOR_RESET}"
 
     if [[ "${count:-0}" -eq 0 && "$depth_mode" != "deep" ]]; then
@@ -649,7 +658,10 @@ confirm_destructive_op() {
         fi
     fi
 
-    if [[ "${count:-0}" -gt 0 ]]; then
+    if [[ "${count:-0}" -gt 0 && -n "$name_fn" ]]; then
+        echo ""
+        _show_new_names "$directory" "$name_fn" "$count"
+    elif [[ "${count:-0}" -gt 0 ]]; then
         ui_section "Sample"
         if [[ "$depth_mode" == "deep" ]]; then
             find "$directory" -mindepth 2 -type f ! -path '*/.vmgr-trash/*' | grep -iE '\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|3gp)$' 2>/dev/null | head -5 | while IFS= read -r f; do
@@ -666,8 +678,41 @@ confirm_destructive_op() {
     ui_confirm "Proceed?"
 }
 
-# Get directory input
+# The first few names that would change, old and new. Looks at 60 files at most, to stay
+# quick in a large folder. Args: $1 folder, $2 function printing the new name, $3 how many
+# videos there are
+_show_new_names() {
+    local f old new seen=0 shown=0
+    while IFS= read -r f; do
+        (( seen >= 60 || shown >= 5 )) && break
+        old="${f##*/}"; is_video_file "$old" || continue
+        ((seen++))
+        new="$("$2" "$old")"
+        [[ "$new" == "$old" ]] && continue
+        ((shown++))
+        (( shown == 1 )) && ui_section "How names will change"
+        printf '  %s%s%s\n    %s %s%s%s\n' "$UI_DIM" "$old" "$COLOR_RESET" "$SYMBOL_ARROW" "$COLOR_BOLD" "$new" "$COLOR_RESET"
+    done < <(find "$1" -maxdepth 1 -type f | sort)
+    if (( shown == 0 && seen >= $3 )); then echo "  Every name is already right: nothing would change."
+    elif (( shown == 0 )); then echo "  The first $seen names are already right."
+    elif (( seen < $3 )); then printf '  %sUse Dry run (D on the main menu) to see all of them%s\n' "$UI_DIM" "$COLOR_RESET"; fi
+}
+
+# Get directory input: the folder already chosen, on one key, or the folder browser
 get_directory_input() {
+    local key
+    if [[ -n "${TARGET_FOLDER:-}" && -d "$TARGET_FOLDER" && -t 0 && -t 1 ]]; then
+        printf '\n  %sFolder%s  %s\n  ' "$UI_DIM" "$COLOR_RESET" "$TARGET_FOLDER"
+        ui_hint_line Enter "use it" C "choose another" Esc "cancel"
+        while true; do
+            _browser_read_key key || return 1
+            case "$key" in
+                ENTER|y|Y) printf '\n'; return 0 ;;
+                ESC|LEFT|q|Q|b|B|n|N) return 1 ;;
+                c|C) break ;;
+            esac
+        done
+    fi
     browse_directory
 }
 
@@ -678,14 +723,14 @@ _handle_single_operations_choice() {
     case "$choice" in
         1)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Rename Files" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Rename Files" "$TARGET_FOLDER" "" rename_preview_name; then
                     start_operation "Rename Files ($(rename_options_summary))"
                     rename_files_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Rename Files" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Rename Files" "$TARGET_FOLDER" "" rename_preview_name; then
                             local DRY_RUN=false
                             start_operation "Rename Files (Apply)"
                             rename_files_in_directory "$TARGET_FOLDER" false
@@ -699,14 +744,14 @@ _handle_single_operations_choice() {
             ;;
         2)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER" "" remove_dashes; then
                     start_operation "Remove Dashes"
                     remove_dashes_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER" "" remove_dashes; then
                             local DRY_RUN=false
                             start_operation "Remove Dashes (Apply)"
                             remove_dashes_in_directory "$TARGET_FOLDER" false
@@ -720,14 +765,14 @@ _handle_single_operations_choice() {
             ;;
         3)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER" "" fix_bracket_spacing; then
                     start_operation "Fix Bracket Spacing"
                     fix_bracket_spacing_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER" "" fix_bracket_spacing; then
                             local DRY_RUN=false
                             start_operation "Fix Bracket Spacing (Apply)"
                             fix_bracket_spacing_in_directory "$TARGET_FOLDER" false
@@ -762,7 +807,7 @@ _handle_single_operations_choice() {
             ;;
         5)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Full Cleanup" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Full Cleanup" "$TARGET_FOLDER" "" rename_preview_name; then
                     workflow_deep_clean "$TARGET_FOLDER"
                     ui_pause
                 fi
@@ -2228,14 +2273,32 @@ _handle_main_menu_choice() {
             handle_music
             return 0
             ;;
+        f|F)
+            browse_directory
+            return 0
+            ;;
+        d|D)
+            toggle_flag DRY_RUN
+            return 0
+            ;;
+        u|U)
+            show_screen "Undo Last Change"
+            undo_organize_operation
+            ui_pause
+            return 0
+            ;;
+        '?')
+            ui_help show_main_menu
+            return 0
+            ;;
         q|Q)
             echo ""
             echo "Goodbye!"
             exit 0
             ;;
         *)
-            echo "Invalid choice"
-            sleep 1
+            log_error "Nothing on this menu has the key '$choice'. Press ? for help."
+            if [[ -t 0 && -t 1 ]]; then ui_flash 2; fi
             return 0
             ;;
     esac

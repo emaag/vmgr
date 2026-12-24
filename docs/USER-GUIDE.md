@@ -109,7 +109,7 @@ Press a single key to choose (no Enter needed; `Esc` goes back). A typical renam
 2. Press `1` (Rename Files). The directory browser opens: arrows to move, `→` to open a folder, `S` to choose the folder you are in, `T` to type a path.
 3. Read the preview (`○ old name` / `→ [New] name`) and the summary card. Nothing has changed yet.
 4. Answer `y` to "Apply these changes?" and `y` to "Proceed?". The files are renamed and the summary says how many changes were recorded.
-5. Changed your mind? **Utilities → Undo Last Operation** puts every file back.
+5. Changed your mind? `U` on the main menu (or **Utilities → Undo Last Operation**) puts every file back.
 
 ### Command Line Mode (For Automation)
 
@@ -315,7 +315,7 @@ Identifies exact duplicates using SHA-256 cryptographic hashing.
 │ Moved to trash                                           2 │
 │ To reclaim (empty trash)                           1000MiB │
 ╰────────────────────────────────────────────────────────────╯
-  Undo: 2 change(s) recorded. Utilities > Undo Last Operation puts them back.
+  Undo: 2 change(s) recorded. Press U on the main menu to put them back.
 ```
 
 The text report lists each group with its hash, size, the kept original and the duplicates. Paths in the on-screen groups are
@@ -472,15 +472,20 @@ Undo puts names and moved files back. Downloaded covers and `movie.nfo` files st
    2   Subtitle Generation        Generate, edit, translate
    3   Duplicate Detection        Find and remove duplicates
    4   Multi-Drive Catalog        Scan drives, search media
-   5   Utilities                  Logs, system info, testing
+   5   Utilities                  Undo, trash, logs, system info
    6   Settings                   Options and preferences
    7   Reddit Downloader          Images from a subreddit
+
+  F choose folder  D dry run on/off  U undo last change  ? help
 
    Q   Quit
 ```
 
 **Using the menus**
 - Move the highlight with `↑` `↓` (`Home`/`End` jump) and open it with `Enter` or `→`; `←` goes back.
+- Press `?` in a menu for a short explanation of it. On the main menu `F` chooses the folder, `D` turns dry run on or off and `U` undoes the last change.
+- Once a folder is chosen, `Enter` uses it again and `C` chooses another.
+- `vmgr <folder>` starts with that folder; `vmgr help` and `vmgr help <command>` explain the command line.
 - Press a single key to choose: no Enter needed. `Esc` goes back one level (it does nothing on the main menu).
 - The header always shows whether **Dry run** is on and which folder is currently selected.
 - **Settings > Colour theme** offers ocean, neon, cherry, midnight, gold and plain. A theme applies as soon as you pick it

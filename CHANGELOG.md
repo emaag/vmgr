@@ -13,9 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Menus use up to 96 columns, so descriptions fit on one line. Finish screens show a bar for covers and offer the next step on one key.
 - Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before.
 - Smoother navigation: menus repaint in one step instead of blanking the screen, the folder browser moves the highlight at once and reads the preview when the keys pause, and an "Invalid option" message no longer holds up the next key.
+- Easier to use: `?` explains the menu you are in, and the main menu has `F` (choose the folder), `D` (dry run) and `U` (undo the last change). A folder you have chosen is offered again with Enter instead of the folder browser, and renames show the new names before asking.
+- `vmgr help` lists the usual commands and `vmgr help rename` explains one. A mistyped command gets a suggestion instead of the whole manual, and `vmgr <folder>` opens the menu with that folder chosen.
+- "Which movie is this?" starts on the movie with the same number in its title (part 16, not part 9), or on "None of these" when there is none.
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- Windows paths such as `C:\Users\me\Videos` work again, with or without quotes. A Windows drive that WSL has not mounted is named, with the command to mount it, instead of looking like an empty folder.
 - A cover made for a folder with `%` in its name was written to the wrong place.
 - Titles with a leading zero ("Movie 06") match on Windows too.
 - `auto --dry-run` no longer files a waiting plan as done. A plan whose moves are impossible (name taken, file gone) goes to `plans/blocked` and `auto` exits 1, instead of being called complete.

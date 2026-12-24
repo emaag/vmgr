@@ -153,3 +153,29 @@ test_file_size_empty_file() {
     assert_equals "0" "$result" "get_file_size_bytes: empty file → 0"
     rm -f "$tmpfile"
 }
+
+test_windows_paths_are_converted() {
+    # without wslpath and cygpath, so the result is the same everywhere
+    local p='C:\Users\me\My Videos'
+    command() { [[ "$2" == wslpath || "$2" == cygpath ]] && return 1; builtin command "$@"; }
+    wslpath() { return 1; }
+    if ! on_windows_shell; then
+        command() { [[ "$2" == cygpath ]] && return 1; [[ "$2" == wslpath ]] && return 0; builtin command "$@"; }
+        assert_equals "/mnt/c/Users/me/My Videos" "$(convert_to_wsl_path "$p")" "windows path: converted"
+        assert_equals "/mnt/c/Users/me/My Videos" "$(convert_to_wsl_path "\"$p\"")" "windows path: quotes from Explorer are dropped"
+        assert_equals "/mnt/e" "$(convert_to_wsl_path 'E:')" "windows path: a drive on its own"
+    fi
+    unset -f command wslpath
+    assert_equals "/home/me/a: b" "$(convert_to_wsl_path '/home/me/a: b')" "windows path: others are left alone"
+}
+
+test_unmounted_drive_is_noticed() {
+    local mounts; mounts="$(mktemp)"
+    echo 'Q: /mnt/q 9p rw 0 0' > "$mounts"
+    assert_equals "" "$(OS_TYPE=WSL PROC_MOUNTS="$mounts" unmounted_windows_drive /mnt/q/x)" "drive: mounted"
+    : > "$mounts"
+    assert_equals "Q" "$(OS_TYPE=WSL PROC_MOUNTS="$mounts" unmounted_windows_drive /mnt/q/x)" "drive: not mounted"
+    assert_equals "" "$(OS_TYPE=Linux PROC_MOUNTS="$mounts" unmounted_windows_drive /mnt/q/x)" "drive: only under WSL"
+    assert_equals "" "$(OS_TYPE=WSL PROC_MOUNTS="$mounts" unmounted_windows_drive /mnt/nas/x)" "drive: other mounts are left alone"
+    rm -f "$mounts"
+}

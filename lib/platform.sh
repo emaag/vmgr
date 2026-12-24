@@ -264,5 +264,32 @@ check_dependencies() {
 # Initialize platform detection on module load
 detect_os
 
+# A Windows path as this shell knows it: C:\Users\me -> /mnt/c/Users/me (WSL) or
+# /c/Users/me (Git Bash). Quotes around it, as Explorer's "Copy as path" adds, are dropped.
+# Anything else is printed unchanged.
+convert_to_wsl_path() {
+    local p="$1" out="" drive
+    [[ "$p" == \"*\" && ${#p} -gt 2 ]] && p="${p:1:${#p}-2}"
+    if [[ "$p" =~ ^[A-Za-z]:([\\/]|$) ]]; then
+        drive="${p:0:1}"; drive="${drive,,}"
+        if command -v wslpath >/dev/null 2>&1; then
+            # not for a drive that is not mounted: wslpath refuses it
+            out="$(wslpath -u "$p" 2>/dev/null)" || out=""
+            [[ "$out" == /* ]] || { out="${p:2}"; out="/mnt/$drive${out//\\//}"; }
+        elif command -v cygpath >/dev/null 2>&1; then out="$(cygpath -u "$p" 2>/dev/null)" || out=""; fi
+    fi
+    printf '%s\n' "${out:-$p}"
+}
+
+# The letter of the Windows drive that $1 is on when WSL has not mounted it: its folder is
+# then missing, or there but empty. Prints nothing when all is well.
+unmounted_windows_drive() {
+    [[ "${OS_TYPE:-}" == WSL && "$1" =~ ^/mnt/([a-z])(/|$) ]] || return 0
+    local letter="${BASH_REMATCH[1]}"
+    grep -q " /mnt/$letter " "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null && return 0
+    [[ -n "$(ls -A "/mnt/$letter" 2>/dev/null)" ]] && return 0      # a folder of its own
+    echo "${letter^^}"
+}
+
 # Module loaded successfully
 return 0

@@ -322,6 +322,7 @@ ui_prompt() {
     if [[ -n "${UI_BUFFERED:-}" ]]; then
         if (( _VM_ASCII )); then how="arrows + Enter, or press a key"; else how="↑↓ Enter, or press a key"; fi
     fi
+    [[ -n "${UI_HELP_KEY:-}" ]] && how+="; ? for help"
     printf '\n  %s%s%s %s %s(%s)%s ' \
         "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "${1:-Select option}" "$UI_DIM" "$how" "$COLOR_RESET"
 }
