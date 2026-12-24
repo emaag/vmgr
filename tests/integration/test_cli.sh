@@ -226,3 +226,24 @@ test_folder_alone_opens_the_menu() {
     assert_contains "Directory does not exist" "$OUT" "folder: and says so"
     _teardown
 }
+
+test_folder_after_the_options() {
+    _setup
+    touch "$TEST_TMPDIR/m/studio one.mp4"
+    _vmgr rename --dry-run "$TEST_TMPDIR/m"
+    assert_equals "0" "$RC" "folder last: accepted"
+    assert_contains "[Studio] one.mp4" "$OUT" "folder last: the command runs there"
+    _vmgr rename "$TEST_TMPDIR/m" "$TEST_TMPDIR"
+    assert_equals "1" "$RC" "two folders: refused"
+    assert_contains "One folder at a time" "$OUT" "two folders: and says why"
+    assert_file_exists "$TEST_TMPDIR/m/studio one.mp4" "two folders: nothing was renamed"
+    _vmgr rename --dry-run renme
+    assert_contains "Directory does not exist: renme" "$OUT" "folder last: a missing one is named"
+    mkdir -p "$TEST_TMPDIR/m/.vmgr-trash/20200101-000000"; touch "$TEST_TMPDIR/m/.vmgr-trash/20200101-000000/a.mp4"
+    _vmgr --empty-trash "$TEST_TMPDIR/m"
+    assert_equals "1" "$RC" "empty trash: takes no folder"
+    assert_file_exists "$TEST_TMPDIR/m/.vmgr-trash/20200101-000000/a.mp4" "empty trash: and then deletes nothing"
+    _vmgr --undo-organize --dry-run stray
+    assert_equals "1" "$RC" "undo: a stray word stops it"
+    _teardown
+}

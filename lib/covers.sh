@@ -43,7 +43,7 @@ _cover_make_one() {
     local target_name="${COVER_FILENAMES%%,*}"
     target_name="${target_name// /}"
     local target="$dir/$target_name" base="${target_name%.*}"
-    local f lower source="" kind=""
+    local f lower source="" kind="" online=""
 
     # An image with the cover's name but another extension
     for f in "$dir"/*; do
@@ -51,6 +51,7 @@ _cover_make_one() {
         lower="${f##*/}"; lower="${lower,,}"
         case "$lower" in
             "${base,,}.png"|"${base,,}.jpeg"|"${base,,}.webp"|"${base,,}.bmp")
+                is_online_only "$f" && { online="$f"; continue; }
                 source="$f"; kind="converted from ${f##*/}"; break ;;
         esac
     done
@@ -58,8 +59,13 @@ _cover_make_one() {
     if [[ -z "$source" ]]; then
         for f in "$dir"/*; do
             [[ -f "$f" && "${f##*/}" != .* ]] || continue
+            is_video_file "$f" && is_online_only "$f" && { online="$f"; continue; }
             if is_video_file "$f"; then source="$f"; kind="frame at ${COVER_FRAME_PERCENT}% of ${f##*/}"; break; fi
         done
+    fi
+    if [[ -z "$source" && -n "$online" ]]; then
+        echo -e "  ${COLOR_YELLOW}online-only, not downloaded for a cover:${COLOR_RESET} $rel"
+        return 1
     fi
     if [[ -z "$source" ]]; then
         echo -e "  ${COLOR_YELLOW}no video or image to make it from:${COLOR_RESET} $rel"
@@ -81,7 +87,7 @@ _cover_make_one() {
     if (( rc != 0 )) && [[ "$kind" == frame* ]]; then
         local thumb
         for thumb in "$source.jpg" "$source.jpeg" "${source%.*}.jpg" "${source%.*}.jpeg"; do
-            if [[ -f "$thumb" ]]; then
+            if [[ -f "$thumb" ]] && ! is_online_only "$thumb"; then
                 err=$(_cover_encode "$thumb" "$tmp" ""); rc=$?
                 (( rc == 0 )) && kind="video unreadable, used its thumbnail ${thumb##*/}"
                 break

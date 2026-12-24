@@ -42,14 +42,18 @@ _dup_find_candidates() {
     local -A fsize=() size_count=() fkey=() key_count=()
     DUP_CANDIDATES=()
 
+    local -a LOCAL_FILES=()
     while IFS= read -r -d '' file; do
-        is_video_file "$file" || continue
+        is_video_file "$file" && LOCAL_FILES+=("$file")
+    done < <(find "$directory" -type f ! -path '*/.vmgr-trash/*' -print0 | sort -z)
+    drop_online_only "$directory" video
+    files=("${LOCAL_FILES[@]}")
+    for file in "${files[@]}"; do
         size=$(get_file_size "$file")
         size="${size:-0}"
-        files+=("$file")
         fsize["$file"]="$size"
         size_count["$size"]=$(( ${size_count[$size]:-0} + 1 ))
-    done < <(find "$directory" -type f ! -path '*/.vmgr-trash/*' -print0 | sort -z)
+    done
 
     local same_size=0
     for file in "${files[@]}"; do

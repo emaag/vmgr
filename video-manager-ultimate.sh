@@ -106,6 +106,8 @@ ${COLOR_BOLD}OPTIONS:${COLOR_RESET}
     -d, --dry-run           Enable dry run mode (no changes made)
     --verbose               Show every intermediate step per file
     -q, --quiet             Keep output minimal (the default)
+    --include-online        Also read files that Dropbox or OneDrive keeps online only
+                            (WSL). They are left out otherwise: reading downloads them
     -i, --interactive       Launch interactive menu (default if no command)
 
 ${COLOR_BOLD}SUBTITLE OPTIONS:${COLOR_RESET}
@@ -349,6 +351,11 @@ parse_arguments() {
                 ;;
             -q|--quiet)
                 VERBOSE=false
+                shift
+                ;;
+            --include-online)
+                INCLUDE_ONLINE_ONLY=true
+                log_warning "Online-only files are read too: they will be downloaded"
                 shift
                 ;;
             -i|--interactive)
@@ -838,6 +845,18 @@ parse_arguments() {
                     TARGET_FOLDER="$(cd "$TARGET_FOLDER" && pwd)" || exit 1
                     shift
                     continue
+                fi
+                # The folder may also come after the options: covers --make-covers <folder>.
+                # Only for commands that take one: a stray word after --empty-trash or
+                # --undo-organize must stop them, not be ignored
+                if [[ -z "$directory" && "$1" != -* ]]; then
+                    case "$command" in
+                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
+                            directory="$1"
+                            shift
+                            continue
+                            ;;
+                    esac
                 fi
                 cli_unknown "$1"
                 exit 1

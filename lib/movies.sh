@@ -400,8 +400,15 @@ library_health() {
     MOVIE_ROOT="$(cd "$1" 2>/dev/null && pwd)" || { log_error "Folder not found: $1"; return 1; }
     while IFS= read -r -d '' file; do is_video_file "$file" && files+=("$file"); done \
         < <(find "$MOVIE_ROOT" -type f ! -path '*/.vmgr-trash/*' -print0 2>/dev/null | sort -z)
+    local -a LOCAL_FILES=("${files[@]}")
+    drop_online_only "$MOVIE_ROOT" video
+    files=("${LOCAL_FILES[@]}")
     total=${#files[@]}
-    if (( total == 0 )); then log_info "No videos found in: $MOVIE_ROOT"; return 0; fi
+    if (( total == 0 )); then
+        if (( ONLINE_SKIPPED > 0 )); then log_info "There is nothing else to check in: $MOVIE_ROOT"
+        else log_info "No videos found in: $MOVIE_ROOT"; fi
+        return 0
+    fi
     log_info "Checking $(plural "$total" video) in: $MOVIE_ROOT"
 
     local reports="${LOG_DIR:-$HOME/.video-manager-logs}/health-reports" work

@@ -19,7 +19,7 @@ _vmgr_completion() {
         --help -h
         --version -v
         --dry-run -d
-        --verbose
+        --verbose --include-online
         --quiet -q
         --interactive -i
         --model

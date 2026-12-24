@@ -119,6 +119,8 @@ Settings last until you quit. Save them as a profile called "default" (6) to hav
 them every time.
 
   Dry run             Shows what would happen and changes nothing.
+  Read online-only    Off: files that Dropbox or OneDrive keeps online are left
+                      out, because reading them downloads them.
   Granular Controls   Ask for every file, or only work on files of a certain
                       size, age or name. Undo is switched on and off here.
 TXT
@@ -263,8 +265,8 @@ cli_unknown() {
     local me guess; me="$(_help_me)"
     if [[ "$1" == -* ]]; then log_error "Unknown option: $1"
     elif [[ "$1" == */* || "$1" == *\\* || "$1" == '~'* ]]; then
-        validate_directory "$1" >/dev/null || true
-        return
+        validate_directory "$1" >/dev/null && log_error "One folder at a time, please. This one is too many: $1"
+        return 0
     else log_error "Unknown command: $1"; fi
     guess="$(_help_guess "$1")"
     [[ -n "$guess" ]] && echo "  Did you mean: $me $guess" >&2

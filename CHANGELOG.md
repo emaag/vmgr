@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- Files that Dropbox or OneDrive keeps online only are no longer read, because that downloads them (WSL). Library health, duplicates, subtitles, covers, music and image conversion leave them out and say how many; the catalog lists them by name and size. `--include-online`, or `O` in Settings, reads them too.
 - **Poster wall** (`gallery <dir>`, or `W` in the Movie Library): one web page with every cover, details, search, filters and a play link. It works offline and stays on your computer.
 - **Colour themes**: ocean, neon, cherry, midnight, gold and plain, in Settings (`T`). Your choice is remembered.
 - **Covers in the terminal**, in the folder browser and in "Which movie is this?" (needs `chafa`; Settings `C` turns them off).

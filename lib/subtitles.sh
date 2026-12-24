@@ -806,6 +806,9 @@ generate_subtitles_in_directory() {
     # 6. Collect video files
     local -a video_files
     mapfile -t video_files < <(find "${find_args[@]}" 2>/dev/null | sort)
+    local -a LOCAL_FILES=("${video_files[@]}")
+    drop_online_only "$directory" video
+    video_files=("${LOCAL_FILES[@]}")
 
     # 7. Apply SUBTITLE_MAX_FILES limit
     local max_files="${SUBTITLE_MAX_FILES:-0}"

@@ -550,6 +550,7 @@ show_settings_menu() {
     ui_item T "Colour theme" "${UI_THEME}"
     local _pics=false; [[ "$(ui_pref covers)" != off ]] && _pics=true
     ui_item_toggle C "Covers in the terminal" "$_pics"
+    ui_item_toggle O "Read online-only files" "${INCLUDE_ONLINE_ONLY:-false}"
     echo ""
     ui_section "Profiles"
     ui_item 6 "Save Configuration"  "Name it default to always use it" toggle
@@ -2078,6 +2079,11 @@ _handle_settings_choice() {
             ;;
         4)
             handle_granular_controls
+            return 0
+            ;;
+        o|O)
+            if [[ "${INCLUDE_ONLINE_ONLY:-false}" == true ]]; then INCLUDE_ONLINE_ONLY=false
+            elif ui_confirm "Files that are only in Dropbox or OneDrive will be downloaded when they are read. Turn on?"; then INCLUDE_ONLINE_ONLY=true; fi
             return 0
             ;;
         t|T) run_menu_loop show_theme_menu _handle_theme_choice false; return 0 ;;

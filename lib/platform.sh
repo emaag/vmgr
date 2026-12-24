@@ -261,6 +261,60 @@ check_dependencies() {
     fi
 }
 
+# ── Online-only files (Dropbox, OneDrive) ────────────────────────────────────
+# Such a file has a name and a size but nothing on the disk, and reading any part of it
+# downloads it. WSL shows it as a file that takes up no space. Files under a kilobyte are
+# never counted: Windows keeps small ones in the directory itself, also with no space used.
+
+INCLUDE_ONLINE_ONLY="${INCLUDE_ONLINE_ONLY:-false}"   # true: read them too (--include-online)
+ONLINE_CHECK="${ONLINE_CHECK:-auto}"                  # always/never, for tests
+ONLINE_SKIPPED=0; ONLINE_SKIPPED_BYTES=0              # what drop_online_only left out
+
+# Does it make sense to look for them at $1? Only on a Windows drive under WSL: elsewhere
+# a file without disk space can be an ordinary sparse file.
+_online_check_on() {
+    [[ "$INCLUDE_ONLINE_ONLY" == true || "$ONLINE_CHECK" == never ]] && return 1
+    [[ "$ONLINE_CHECK" == always ]] && return 0
+    [[ "$OS_TYPE" == WSL ]] || return 1
+    case "$(stat -f -c %T -- "$1" 2>/dev/null)" in v9fs|*53464846*) return 0 ;; esac
+    return 1
+}
+
+# Is this one file online-only?
+is_online_only() {
+    local blocks size
+    _online_check_on "$1" || return 1
+    read -r blocks size < <(stat -c '%b %s' -- "$1" 2>/dev/null) || return 1
+    (( blocks == 0 && size > 1024 ))
+}
+
+# Take the online-only files out of the array LOCAL_FILES and say how many there were.
+# Args: $1 the folder they are in, $2 what to call them ("video")
+drop_online_only() {
+    local rec blocks size name f
+    local -A online=()
+    local -a keep=()
+    ONLINE_SKIPPED=0; ONLINE_SKIPPED_BYTES=0
+    (( ${#LOCAL_FILES[@]} > 0 )) && _online_check_on "$1" || return 0
+    while IFS= read -r -d '' rec; do
+        blocks="${rec%% *}"; rec="${rec#* }"; size="${rec%% *}"; name="${rec#* }"
+        (( blocks == 0 && size > 1024 )) || continue
+        online["$name"]=1
+        ONLINE_SKIPPED=$(( ONLINE_SKIPPED + 1 )); ONLINE_SKIPPED_BYTES=$(( ONLINE_SKIPPED_BYTES + size ))
+    done < <(printf '%s\0' "${LOCAL_FILES[@]}" | xargs -0 stat --printf '%b %s %n\0' -- 2>/dev/null)
+    (( ONLINE_SKIPPED > 0 )) || return 0
+    for f in "${LOCAL_FILES[@]}"; do [[ -n "${online["$f"]:-}" ]] || keep+=("$f"); done
+    LOCAL_FILES=("${keep[@]}")
+    online_only_note "$ONLINE_SKIPPED" "$ONLINE_SKIPPED_BYTES" "${2:-file}"
+}
+
+# Args: how many, their size in bytes, what to call them
+online_only_note() {
+    local how="--include-online reads them too"
+    [[ "${INTERACTIVE:-false}" == true ]] && how="Settings > O reads them too"
+    log_warning "Left out $1 online-only $3$( (( $1 == 1 )) || echo s) ($(format_bytes "$2")): reading them would download them. $how."
+}
+
 # Initialize platform detection on module load
 detect_os
 

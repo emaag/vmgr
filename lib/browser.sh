@@ -439,7 +439,7 @@ _browser_interactive() {
                     cover="$(find "$pp" -maxdepth 1 -type f -iname "${COVER_FILENAMES%%,*}" -print 2>/dev/null | head -n 1)"
                     pic_w=$(( pic_h * 3 / 2 ))
                     (( pic_w > rw / 2 )) && pic_w=$(( rw / 2 ))
-                    [[ -n "$cover" ]] && ui_picture "$cover" "$pic_w" "$pic_h" && rpic=("${UI_PIC[@]}")
+                    [[ -n "$cover" ]] && ! is_online_only "$cover" && ui_picture "$cover" "$pic_w" "$pic_h" && rpic=("${UI_PIC[@]}")
                 fi
                 preview_path="$pp"; preview_name=""
                 (( count > 0 )) && preview_name="${dirs[$sel]}"

@@ -481,6 +481,12 @@ Undo puts names and moved files back. Downloaded covers and `movie.nfo` files st
    Q   Quit
 ```
 
+**Dropbox and OneDrive**
+- A file that is kept online only has a name and a size, but reading any part of it downloads it. Under WSL, vmgr leaves such videos, music and pictures out and tells you how many there were.
+- Renaming works on them without a download. The catalog lists them by name and size, without a hash or details.
+- The poster wall and the junk check do read `folder.jpg` and `.nfo` files, which are small.
+- To read everything anyway, add `--include-online` or turn on `O` in Settings.
+
 **Using the menus**
 - Move the highlight with `↑` `↓` (`Home`/`End` jump) and open it with `Enter` or `→`; `←` goes back.
 - Press `?` in a menu for a short explanation of it. On the main menu `F` chooses the folder, `D` turns dry run on or off and `U` undoes the last change.

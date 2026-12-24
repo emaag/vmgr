@@ -295,6 +295,7 @@ _catalog_tick() {
 # Fills the global CAT_HASHES (path -> hash); a file that could not be hashed is
 # simply missing and the caller falls back to hashing it on its own.
 declare -gA CAT_HASHES=()
+declare -gA CAT_ONLINE=()     # online-only files of this scan: listed, but never read
 _catalog_hash_files() {
     local list="$1" total="$2" line h f n=0 start=$SECONDS
     CAT_HASHES=()
@@ -367,6 +368,7 @@ _catalog_metadata() {
     CAT_DURATION=""; CAT_RES=""; CAT_DIMS=""; CAT_CODEC=""; CAT_CAMERA=""; CAT_DATE=""
     _music_reset_tags
     [[ "$CATALOG_INCLUDE_METADATA" == true ]] || return 0
+    [[ -n "${CAT_ONLINE["$file"]:-}" ]] && return 0
 
     case "$type" in
         video|audio)
@@ -562,11 +564,26 @@ catalog_drive() {
     fi
 
     # Phase 2: hash everything that needs it, many files per process
-    CAT_HASHES=()
+    CAT_HASHES=(); CAT_ONLINE=()
     local todo_count=$(( added + updated ))
-    if [[ "$DRY_RUN" != true && "$CATALOG_INCLUDE_HASH" == true && $todo_count -gt 0 ]]; then
-        LC_ALL=C awk -F'\037' -v p="$path/" '{ print p $1 }' "$work/todo" | tr '\n' '\0' > "$work/hashlist"
-        _catalog_hash_files "$work/hashlist" "$todo_count"
+    if (( todo_count > 0 )) && [[ "$CATALOG_INCLUDE_HASH" == true || "$CATALOG_INCLUDE_METADATA" == true ]] && _online_check_on "$path"; then
+        local -a LOCAL_FILES=() all_files=()
+        local f
+        mapfile -t all_files < <(LC_ALL=C awk -F'\037' -v p="$path/" '{ print p $1 }' "$work/todo")
+        LOCAL_FILES=("${all_files[@]}")
+        _catalog_status "Looking for online-only files..."
+        drop_online_only "$path" file >/dev/null 2>&1
+        progress_break
+        if (( ONLINE_SKIPPED > 0 )); then
+            for f in "${all_files[@]}"; do CAT_ONLINE["$f"]=1; done
+            for f in "${LOCAL_FILES[@]}"; do unset 'CAT_ONLINE[$f]'; done
+            log_warning "$ONLINE_SKIPPED online-only $( (( ONLINE_SKIPPED == 1 )) && echo "file is" || echo "files are") listed by name and size only ($(format_bytes "$ONLINE_SKIPPED_BYTES")): reading them would download them"
+        fi
+    fi
+    if [[ "$DRY_RUN" != true && "$CATALOG_INCLUDE_HASH" == true ]] && (( todo_count > ${#CAT_ONLINE[@]} )); then
+        if (( ${#CAT_ONLINE[@]} > 0 )); then printf '%s\0' "${LOCAL_FILES[@]}" > "$work/hashlist"
+        else LC_ALL=C awk -F'\037' -v p="$path/" '{ print p $1 }' "$work/todo" | tr '\n' '\0' > "$work/hashlist"; fi
+        _catalog_hash_files "$work/hashlist" "$(( todo_count - ${#CAT_ONLINE[@]} ))"
     fi
 
     # Phase 2b: probe every file's metadata, several at a time. Each probe is a
@@ -589,7 +606,7 @@ catalog_drive() {
         hash=""
         if [[ "$CATALOG_INCLUDE_HASH" == true ]]; then
             hash="${CAT_HASHES["$path/$rel"]-}"
-            [[ -n "$hash" ]] || hash="$(calculate_file_hash "$path/$rel")"   # the rare file the batch missed
+            [[ -n "$hash" || -n "${CAT_ONLINE["$path/$rel"]:-}" ]] || hash="$(calculate_file_hash "$path/$rel")"   # the rare file the batch missed
         fi
         if [[ "$CATALOG_INCLUDE_METADATA" == true && -f "$work/meta/$i" ]]; then
             IFS="$_CAT_SEP" read -r CAT_DURATION CAT_RES CAT_DIMS CAT_CODEC CAT_CAMERA CAT_DATE \
