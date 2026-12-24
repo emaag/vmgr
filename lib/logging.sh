@@ -167,7 +167,7 @@ end_operation() {
     undo_n="$(undo_recorded_count)"
     if (( undo_n > 0 )); then
         printf '  %s%s%s\n\n' "${UI_DIM:-$COLOR_CYAN}" \
-            "Undo: ${undo_n} change(s) recorded. Utilities > Undo Last Operation puts them back." "$COLOR_RESET"
+            "Undo: ${undo_n} change$( (( undo_n == 1 )) || echo s) recorded. Utilities > Undo Last Operation puts them back." "$COLOR_RESET"
     fi
 
     log_message "OPERATION" "Completed: $CURRENT_OPERATION (Duration: ${minutes}m ${seconds}s)"
@@ -200,6 +200,8 @@ _print_summary_card() {
     [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("Folders checked" "${STATS[covers_checked]}")
     [[ ${STATS[covers_made]:-0}           -gt 0 ]] && rows+=("Covers $made" "${STATS[covers_made]}")
     [[ ${STATS[covers_backs]:-0}          -gt 0 ]] && rows+=("Back covers $added" "${STATS[covers_backs]}")
+    [[ ${STATS[gallery_movies]:-0}        -gt 0 ]] && rows+=("Posters on the wall" "${STATS[gallery_movies]}")
+    [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("%With a cover" "$(( STATS[covers_checked] - STATS[covers_missing] ))/${STATS[covers_checked]}")
     [[ ${STATS[covers_missing]:-0}        -gt 0 ]] && rows+=("Covers missing" "${STATS[covers_missing]}")
     [[ ${STATS[subtitles_generated]:-0}   -gt 0 ]] && rows+=("Subtitles generated" "${STATS[subtitles_generated]}")
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")

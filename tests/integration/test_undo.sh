@@ -166,7 +166,7 @@ test_end_operation_mentions_undo() {
     start_operation "Rename Files" >/dev/null 2>&1
     rename_files_in_directory "$TEST_TMPDIR/v" false >/dev/null 2>&1
     local out; out="$(end_operation 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
-    assert_contains "Undo: 1 change(s) recorded" "$out" "end_operation: tells you the change can be undone"
+    assert_contains "Undo: 1 change recorded" "$out" "end_operation: tells you the change can be undone"
     _teardown
 }
 

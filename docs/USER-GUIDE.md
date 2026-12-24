@@ -445,6 +445,12 @@ shows the possible movies when it is unclear.
 | `movie-info <dir>` | Saves title, year, studio, directors, cast and tags as `movie.nfo`, for Jellyfin and Kodi. An existing one is kept |
 | `movie-rename <dir>` | Renames folders to `Title (Year)`, and the files named after them. Shows a preview; `--apply` renames |
 | `health <dir>` | Lists videos that cannot be read or are cut short, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
+| `gallery <dir>` | Builds the poster wall: one web page with every cover, details, search and filters. `--open` shows it |
+
+The poster wall is saved in `~/.video-manager-logs/gallery` with small copies of the covers inside it, so it works
+offline. **Blur covers** hides the pictures. Build it again after adding movies; covers it has seen before are quick.
+
+Choose **My library folder** (`M`) in the Movie Library to see its movies, size, covers and details on the main menu.
 
 Undo puts names and moved files back. Downloaded covers and `movie.nfo` files stay.
 
@@ -477,6 +483,9 @@ Undo puts names and moved files back. Downloaded covers and `movie.nfo` files st
 - Move the highlight with `↑` `↓` (`Home`/`End` jump) and open it with `Enter` or `→`; `←` goes back.
 - Press a single key to choose: no Enter needed. `Esc` goes back one level (it does nothing on the main menu).
 - The header always shows whether **Dry run** is on and which folder is currently selected.
+- **Settings > Colour theme** offers ocean, neon, cherry, midnight, gold and plain. A theme applies as soon as you pick it
+- With `chafa` installed, covers show in the folder browser and when you choose between movies. Settings `C` turns this off
+- With `img2sixel` installed too (`sudo apt install libsixel-bin`), the movie picker shows real pictures in terminals that support sixel, such as Windows Terminal 1.22 and later. `UI_SIXEL=off vmgr` goes back to characters
 - Colors and box drawing adapt to your terminal. Set `NO_COLOR=1` (or use `TERM=dumb`) for plain output with
   no colors, and a non-UTF-8 locale falls back to ASCII glyphs.
 

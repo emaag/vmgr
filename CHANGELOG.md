@@ -10,10 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Menus use up to 96 columns, so descriptions fit on one line. Finish screens show a bar for covers and offer the next step on one key.
 - Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before.
 - Smoother navigation: menus repaint in one step instead of blanking the screen, the folder browser moves the highlight at once and reads the preview when the keys pause, and an "Invalid option" message no longer holds up the next key.
+- The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- A cover made for a folder with `%` in its name was written to the wrong place.
+- Titles with a leading zero ("Movie 06") match on Windows too.
 - `auto --dry-run` no longer files a waiting plan as done. A plan whose moves are impossible (name taken, file gone) goes to `plans/blocked` and `auto` exits 1, instead of being called complete.
 - `--music-dest` redirects only music plans; a rename or flatten plan used to end up in the music folder.
 - `plan-apply` exits 0 when everything is done, 1 when a move failed, 2 when the drive is offline and 3 when a move is impossible.
@@ -27,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- **Poster wall** (`gallery <dir>`, or `W` in the Movie Library): one web page with every cover, details, search, filters and a play link. It works offline and stays on your computer.
+- **Colour themes**: ocean, neon, cherry, midnight, gold and plain, in Settings (`T`). Your choice is remembered.
+- **Covers in the terminal**, in the folder browser and in "Which movie is this?" (needs `chafa`; Settings `C` turns them off).
+- The main menu shows your library at a glance once you choose its folder (`M` in the Movie Library): movies, size, covers, details and Reddit favourites.
 - **Movie Library** (`L` on the main menu), using the ThePornDB match that finds covers:
   - `movie-info <dir>` saves title, year, studio, cast and more as `movie.nfo`, which Jellyfin and Kodi read.
   - `movie-rename <dir>` renames movie folders, and the files named after them, to `Title (Year)`. It previews unless `--apply` is given, and Undo restores the names.

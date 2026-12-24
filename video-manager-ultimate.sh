@@ -75,6 +75,7 @@ load_module "batch.sh"
 load_module "reddit.sh"
 load_module "theme.sh"
 load_module "browser.sh"
+load_module "gallery.sh"
 load_module "ui.sh"
 
 # Initialize core module
@@ -226,6 +227,8 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             --apply renames, Undo restores)
     health <dir>            Report broken, cut-short, low-resolution and duplicate
                             videos, and missing covers, details and subtitles
+    gallery <dir>           Build a poster wall: a web page with every cover, details,
+                            search and filters (--open shows it; works offline)
     similar <dir>           List files with the same studio, date and title once
                             names are standardized (report only)
     subtitles <dir>         Generate subtitles for videos
@@ -603,6 +606,10 @@ parse_arguments() {
                 MOVIE_SUBTITLES=true
                 shift
                 ;;
+            --open)
+                GALLERY_OPEN=true
+                shift
+                ;;
             --again)
                 REDDIT_AGAIN=true
                 shift
@@ -808,7 +815,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -956,6 +963,12 @@ parse_arguments() {
             start_operation "Library Health"
             library_health "$directory"
             end_operation
+            ;;
+        gallery)
+            start_operation "Poster Wall"
+            library_gallery "$directory"
+            end_operation
+            [[ "${GALLERY_OPEN:-false}" == true ]] && gallery_open
             ;;
         reddit-favorites)
             if [[ "${REDDIT_FAV_DO:-list}" != list && -n "${REDDIT_FAV_NAMES:-}" ]]; then

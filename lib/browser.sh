@@ -270,6 +270,9 @@ _browser_interactive() {
     local sel=0 top=0 reload=1 key msg="" n_videos=0 rows cols visible count i
     local preview_path="" rtext=() rkind=() resized=1 first_screen=1
     local preview_name="" preview_due=0 pp="" COLUMNS
+    local -a rpic=()
+    local pic_w=0 pictures=0
+    ui_pictures_on && pictures=1
     trap 'resized=1' WINCH
 
     printf '\033[2J'
@@ -324,7 +327,7 @@ _browser_interactive() {
             if [[ "$pp" != "$preview_path" ]]; then
                 preview_due=1
                 # just entered a folder: the old preview belongs somewhere else
-                [[ -z "$preview_path" ]] && { rtext=(); rkind=(); preview_name=""; }
+                [[ -z "$preview_path" ]] && { rtext=(); rkind=(); rpic=(); preview_name=""; }
             fi
         fi
 
@@ -401,7 +404,7 @@ _browser_interactive() {
                 elif (( r < rn )); then
                     rk="${rkind[$r]}"; rt="${rtext[$r]}"
                 fi
-                _browser_fit "$rt" "$rw" rt
+                _browser_fit "$rt" $(( ${#rpic[@]} > 0 ? rw - pic_w - 2 : rw )) rt
                 case "$rk" in
                     h) rcell="${UI_TITLE}${rt}${COLOR_RESET}" ;;
                     d) rcell="${UI_ACCENT}${rt}${COLOR_RESET}" ;;
@@ -409,7 +412,10 @@ _browser_interactive() {
                     m) rcell="${UI_DIM}${rt}${COLOR_RESET}" ;;
                     *) rcell="$rt" ;;
                 esac
-                printf '%s %s│%s %s\033[K\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"
+                # the cover sits at the right edge of the preview
+                [[ -n "${rpic[$r]:-}" ]] && rcell+=$'\033[K\033['"$(( cols - pic_w ))G${rpic[$r]}${COLOR_RESET}"
+                if [[ -n "${rpic[$r]:-}" ]]; then printf '%s %s│%s %s\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"
+                else printf '%s %s│%s %s\033[K\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"; fi
             else
                 printf '%s\033[K\n' "$lcell"
             fi
@@ -427,6 +433,14 @@ _browser_interactive() {
             _browser_read_key key 0.04; i=$?
             if (( i == 2 )); then
                 _browser_build_preview "$pp" "$show_hidden"
+                rpic=()
+                if (( pictures && rw >= 44 )); then
+                    local cover="" pic_h=$(( visible > 22 ? 22 : visible ))
+                    cover="$(find "$pp" -maxdepth 1 -type f -iname "${COVER_FILENAMES%%,*}" -print 2>/dev/null | head -n 1)"
+                    pic_w=$(( pic_h * 3 / 2 ))
+                    (( pic_w > rw / 2 )) && pic_w=$(( rw / 2 ))
+                    [[ -n "$cover" ]] && ui_picture "$cover" "$pic_w" "$pic_h" && rpic=("${UI_PIC[@]}")
+                fi
                 preview_path="$pp"; preview_name=""
                 (( count > 0 )) && preview_name="${dirs[$sel]}"
                 continue

@@ -261,6 +261,7 @@ STATS[movies_renamed]=0
 STATS[movies_nomatch]=0
 STATS[movies_unclear]=0
 STATS[movies_problems]=0
+STATS[gallery_movies]=0
 STATS[errors]=0
 STATS[duplicates_found]=0
 STATS[space_saved]=0
@@ -278,6 +279,9 @@ OS_TYPE=""  # Will be set by platform.sh
 ################################################################################
 # HELPER FUNCTIONS - Common utilities to reduce code duplication
 ################################################################################
+
+# plural N ONE [MANY]: "1 file", "2 files"
+plural() { if (( $1 == 1 )); then printf '%s %s' "$1" "$2"; else printf '%s %s' "$1" "${3:-${2}s}"; fi; }
 
 # Toggle a boolean variable between true and false
 # Args: $1 - variable name (without $)
@@ -592,6 +596,7 @@ reset_statistics() {
     STATS[movies_nomatch]=0
     STATS[movies_unclear]=0
     STATS[movies_problems]=0
+    STATS[gallery_movies]=0
     STATS[errors]=0
     STATS[duplicates_found]=0
     STATS[space_saved]=0

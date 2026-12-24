@@ -16,33 +16,156 @@
 #
 ################################################################################
 
+# ── Preferences ──────────────────────────────────────────────────────────────
+# How vmgr looks is remembered on its own, apart from the settings profiles:
+# theme, covers (on/off) and library (the folder the home screen describes).
+UI_PREFS_FILE="${UI_PREFS_FILE:-$HOME/.config/vmgr/look}"
+
+# ui_pref KEY: print a saved preference
+ui_pref() { sed -n "s/^$1=//p" "$UI_PREFS_FILE" 2>/dev/null | tail -n 1; }
+
+# ui_pref_set KEY VALUE
+ui_pref_set() {
+    local rest tmp
+    mkdir -p "${UI_PREFS_FILE%/*}" 2>/dev/null && tmp="$(mktemp "$UI_PREFS_FILE.XXXXXX" 2>/dev/null)" || return 1
+    rest="$(grep -v "^$1=" "$UI_PREFS_FILE" 2>/dev/null)"
+    { [[ -n "$rest" ]] && printf '%s\n' "$rest"; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+    mv -f -- "$tmp" "$UI_PREFS_FILE"
+}
+
 # ── Palette ──────────────────────────────────────────────────────────────────
 # 256-color when the terminal advertises it, otherwise the 16-color codes core.sh
 # already defines. In plain mode (NO_COLOR) every one of these is empty.
-if [[ -n "${_VM_NC+x}" ]]; then
-    UI_ACCENT=""; UI_TITLE=""; UI_OK=""; UI_WARN=""; UI_ERR=""; UI_DIM=""
-    UI_CHIP=""; UI_CHIP_TOGGLE=""; UI_CHIP_BACK=""
-elif [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; then
-    UI_ACCENT=$'\033[38;5;81m'
-    UI_TITLE=$'\033[1;38;5;222m'
-    UI_OK=$'\033[38;5;114m'
-    UI_WARN=$'\033[38;5;215m'
-    UI_ERR=$'\033[38;5;203m'
-    UI_DIM=$'\033[38;5;245m'
-    UI_CHIP=$'\033[1;38;5;16;48;5;81m'
-    UI_CHIP_TOGGLE=$'\033[1;38;5;16;48;5;215m'
-    UI_CHIP_BACK=$'\033[1;38;5;16;48;5;245m'
-else
-    UI_ACCENT="$COLOR_BRIGHT_CYAN"
-    UI_TITLE="$COLOR_BRIGHT_YELLOW"
-    UI_OK="$COLOR_BRIGHT_GREEN"
-    UI_WARN="$COLOR_YELLOW"
-    UI_ERR="$COLOR_RED"
-    UI_DIM=$'\033[2m'
-    UI_CHIP=$'\033[1;30;46m'
-    UI_CHIP_TOGGLE=$'\033[1;30;43m'
-    UI_CHIP_BACK=$'\033[1;30;47m'
-fi
+UI_THEMES=(ocean neon cherry midnight gold plain)
+UI_THEME=""
+UI_GRADIENT=()          # colors the header title runs through
+
+_ui_rich() { [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; }
+
+# Put a theme's colors in UI_P: accent title ok warn err dim, then its gradient
+_ui_theme_colors() {
+    case "$1" in
+        ocean)    UI_P=(81 222 114 215 203 245  81 117 153 189 222) ;;
+        neon)     UI_P=(213 87 84 227 197 246  199 205 213 177 141 105 87) ;;
+        cherry)   UI_P=(204 224 151 216 196 244  197 204 211 218 224) ;;
+        midnight) UI_P=(105 189 115 180 174 243  63 99 105 147 189) ;;
+        gold)     UI_P=(220 230 150 208 167 244  172 178 214 220 229) ;;
+        *) return 1 ;;
+    esac
+}
+
+# ui_set_theme NAME: switch the colors of everything drawn from now on. Returns 1 for
+# a name that does not exist.
+ui_set_theme() {
+    local name="${1:-ocean}" UI_P=()
+    [[ " ${UI_THEMES[*]} " == *" $name "* ]] || return 1
+    UI_THEME="$name"
+    UI_GRADIENT=()
+    if [[ -n "${_VM_NC+x}" ]]; then
+        UI_ACCENT=""; UI_TITLE=""; UI_OK=""; UI_WARN=""; UI_ERR=""; UI_DIM=""
+        UI_CHIP=""; UI_CHIP_TOGGLE=""; UI_CHIP_BACK=""
+    elif [[ "$name" == plain ]]; then
+        UI_ACCENT=""; UI_TITLE=$'\033[1m'; UI_OK=""; UI_WARN=""; UI_ERR=$'\033[1m'; UI_DIM=$'\033[2m'
+        UI_CHIP=$'\033[7m'; UI_CHIP_TOGGLE=$'\033[7m'; UI_CHIP_BACK=$'\033[7m'
+    elif _ui_rich; then
+        _ui_theme_colors "$name"
+        UI_ACCENT=$'\033[38;5;'"${UI_P[0]}m"
+        UI_TITLE=$'\033[1;38;5;'"${UI_P[1]}m"
+        UI_OK=$'\033[38;5;'"${UI_P[2]}m"
+        UI_WARN=$'\033[38;5;'"${UI_P[3]}m"
+        UI_ERR=$'\033[38;5;'"${UI_P[4]}m"
+        UI_DIM=$'\033[38;5;'"${UI_P[5]}m"
+        UI_CHIP=$'\033[1;38;5;16;48;5;'"${UI_P[0]}m"
+        UI_CHIP_TOGGLE=$'\033[1;38;5;16;48;5;'"${UI_P[3]}m"
+        UI_CHIP_BACK=$'\033[1;38;5;16;48;5;'"${UI_P[5]}m"
+        UI_GRADIENT=("${UI_P[@]:6}")
+    else
+        UI_ACCENT="$COLOR_BRIGHT_CYAN"
+        UI_TITLE="$COLOR_BRIGHT_YELLOW"
+        UI_OK="$COLOR_BRIGHT_GREEN"
+        UI_WARN="$COLOR_YELLOW"
+        UI_ERR="$COLOR_RED"
+        UI_DIM=$'\033[2m'
+        UI_CHIP=$'\033[1;30;46m'
+        UI_CHIP_TOGGLE=$'\033[1;30;43m'
+        UI_CHIP_BACK=$'\033[1;30;47m'
+    fi
+}
+ui_set_theme "$(ui_pref theme)" || ui_set_theme ocean
+
+# _ui_blend TEXT VAR: TEXT running through the theme's gradient, bold
+_ui_blend() {
+    local out="" i n=${#1} g=${#UI_GRADIENT[@]} c last=""
+    if (( g == 0 || n == 0 )); then printf -v "$2" '%s' "$UI_TITLE$1$COLOR_RESET"; return; fi
+    for (( i = 0; i < n; i++ )); do
+        c="${UI_GRADIENT[$(( i * g / n ))]}"
+        [[ "$c" != "$last" ]] && out+=$'\033[1;38;5;'"${c}m"
+        last="$c"; out+="${1:i:1}"
+    done
+    printf -v "$2" '%s' "$out$COLOR_RESET"
+}
+
+# _ui_swatch NAME: a strip of the theme's colors
+_ui_swatch() {
+    local UI_P=() c
+    _ui_rich && [[ -z "${_VM_NC+x}" ]] && _ui_theme_colors "$1" || return 0
+    for c in "${UI_P[@]:6}" "${UI_P[@]:2:3}"; do printf '\033[48;5;%sm   ' "$c"; done
+    printf '%s' "$COLOR_RESET"
+}
+
+# ── Pictures ─────────────────────────────────────────────────────────────────
+# Drawn with colored characters by chafa, so they work in any color terminal.
+
+# Can pictures be shown? (chafa, colors, and not switched off)
+ui_pictures_on() {
+    [[ "${UI_COVERS:-$(ui_pref covers)}" != off && -z "${_VM_NC+x}" && "$UI_THEME" != plain ]] && (( ! _VM_ASCII )) &&
+        _ui_rich && command -v chafa >/dev/null 2>&1
+}
+
+# ui_picture FILE COLUMNS ROWS: put the picture's lines in UI_PIC. Returns 1 when it
+# cannot be drawn.
+ui_picture() {
+    local colors=256
+    # Windows Terminal has full color but does not set COLORTERM under WSL
+    [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || -n "${WT_SESSION:-}" ]] && colors=full
+    mapfile -t UI_PIC < <(chafa -f symbols -c "$colors" -s "$2x$3" "$1" 2>/dev/null </dev/null | sed $'s/\033\\[?25[lh]//g')
+    (( ${#UI_PIC[@]} > 0 ))
+}
+
+UI_SIXEL="${UI_SIXEL:-}"      # on or off: can the terminal show real pictures? Empty: ask it
+UI_CELL_W=10; UI_CELL_H=20    # pixels in one character cell
+UI_PIC_ROWS=0                 # rows a real picture reaches up from the line that holds it
+
+# Can the terminal show real pictures (sixel)? Asks it once, and needs img2sixel.
+ui_sixel_on() {
+    if [[ -z "$UI_SIXEL" ]]; then
+        UI_SIXEL=off
+        if [[ -t 0 && -t 1 ]] && command -v img2sixel >/dev/null 2>&1; then
+            local reply="" size=$'\033''\[6;([0-9]+);([0-9]+)t'
+            # the cell size, then what the terminal can do: every terminal answers the second
+            printf '\033[16t\033[c'
+            IFS= read -rs -d c -t 0.5 reply
+            [[ "${reply##*\?};" == *";4;"* ]] && UI_SIXEL=on
+            if [[ "$reply" =~ $size ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[2] > 0 )); then
+                UI_CELL_H=${BASH_REMATCH[1]}; UI_CELL_W=${BASH_REMATCH[2]}
+            fi
+        fi
+    fi
+    [[ "$UI_SIXEL" == on ]]
+}
+
+# ui_sixel FILE COLUMNS ROWS: put a real picture that fits the space in UI_SIXEL_DATA.
+# Returns 1 when it cannot be made.
+ui_sixel() {
+    local w=$(( $2 * UI_CELL_W )) h=$(( $3 * UI_CELL_H / 6 * 6 ))      # sixels are 6 pixels high
+    local size='^[^"]*"[0-9]+;[0-9]+;([0-9]+);'
+    UI_SIXEL_DATA="$(img2sixel -S -h "$h" "$1" 2>/dev/null </dev/null | tr -d '\r\n')"
+    [[ "${UI_SIXEL_DATA:0:80}" =~ $size ]] || { UI_SIXEL_DATA=""; return 1; }
+    if (( BASH_REMATCH[1] > w )); then
+        UI_SIXEL_DATA="$(img2sixel -S -w "$w" "$1" 2>/dev/null </dev/null | tr -d '\r\n')"
+    fi
+    [[ -n "$UI_SIXEL_DATA" ]]
+}
 
 # ── Glyphs ───────────────────────────────────────────────────────────────────
 if (( _VM_ASCII )); then
@@ -55,7 +178,7 @@ else
     UI_BAR_FULL="█"; UI_BAR_EMPTY="░"; UI_ARROW="→"; UI_PLAY="▶"; UI_WARN_MARK="⚠"
 fi
 
-UI_MAX_WIDTH=64
+UI_MAX_WIDTH=96
 UI_PROGRESS_ACTIVE=0
 UI_LABEL_WIDTH=26
 
@@ -68,6 +191,8 @@ _ui_measure() {
     UI_W=$UI_MAX_WIDTH
     (( cols < UI_W )) && UI_W=$cols
     (( UI_W < 30 )) && UI_W=30
+    UI_LABEL_WIDTH=26
+    (( UI_W >= 80 )) && UI_LABEL_WIDTH=36
     return 0
 }
 
@@ -203,6 +328,17 @@ ui_prompt() {
 
 # ── Progress and results ─────────────────────────────────────────────────────
 
+# _ui_bar N TOTAL WIDTH VAR PLAINVAR: a small bar with "n of total" behind it
+_ui_bar() {
+    local n="$1" total="$2" on off fill=0
+    (( total > 0 )) && fill=$(( n * $3 / total ))
+    (( n > 0 && fill == 0 )) && fill=1
+    _ui_repeat "$UI_BAR_FULL" "$fill" on
+    _ui_repeat "$UI_BAR_EMPTY" $(( $3 - fill )) off
+    printf -v "$5" '%s%s  %s of %s' "$on" "$off" "$n" "$total"
+    printf -v "$4" '%s%s%s%s%s  %s of %s' "$UI_ACCENT" "$on" "$UI_DIM" "$off" "$COLOR_RESET" "$n" "$total"
+}
+
 # ui_progress CURRENT TOTAL [LABEL] [DETAIL]: redraw one progress line in place
 #   Processing  ████████░░░░░░░░  50%  (25/50)  current-file.mp4
 # Does nothing when stdout is not a terminal, so logs and pipes stay clean.
@@ -321,6 +457,13 @@ ui_summary_card() {
     while (( $# >= 2 )); do
         label="$1"; value="$2"; shift 2
         local color="$COLOR_WHITE"
+        # "%Label" "n/total" is a bar
+        if [[ "$label" == %* ]]; then
+            local bar plain
+            _ui_bar "${value%/*}" "${value#*/}" 20 bar plain
+            ui_box_row "${label#%}" "${UI_DIM}${label#%}${COLOR_RESET}" "$plain" "$bar"
+            continue
+        fi
         case "$label" in
             *rror*|*ailed*)   color="$UI_ERR" ;;
             *kipped*|*Low*)   color="$UI_WARN" ;;
@@ -376,6 +519,8 @@ _ui_menu_paint() {
     (( end > body )) && end=$body
     for (( i = UI_M_TOP; i < end; i++ )); do
         _ui_menu_line "$i" line
+        # a real picture whose top is scrolled away would cover the wrong lines
+        [[ "$line" == *$'\0337'* ]] && (( i - UI_M_TOP < UI_PIC_ROWS )) && line="${line%%$'\0337'*}"
         out+="$line"$'\033[K\n'
     done
     out+="${UI_M_LINES[$body]}"
@@ -578,6 +723,31 @@ ui_pause() {
         IFS= read -r key || true
     fi
     printf '\n'
+}
+
+# ui_pause_next KEY LABEL COMMAND [KEY LABEL COMMAND ...]: like ui_pause, but offers what
+# makes sense next. COMMAND is a function name; it runs when its key is pressed.
+ui_pause_next() {
+    local key i line="" 
+    local -a a=("$@")
+    printf '\n'
+    for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
+        if [[ -n "$UI_CHIP" ]]; then line+="${UI_CHIP} ${a[$i]} ${COLOR_RESET} ${a[$(( i + 1 ))]}   "
+        else line+="[${a[$i]}] ${a[$(( i + 1 ))]}   "; fi
+    done
+    printf '  %s%sany other key to continue%s ' "$line" "$UI_DIM" "$COLOR_RESET"
+    if [[ -t 0 ]]; then
+        IFS= read -rsn1 key || true
+        if [[ "$key" == $'\033' ]]; then
+            while IFS= read -rsn1 -t 0.05 i; do [[ "$i" == [A-Za-z~] ]] && break; done
+        fi
+    else
+        IFS= read -r key || true
+    fi
+    printf '\n'
+    for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
+        if [[ -n "$key" && "${key,,}" == "${a[$i],,}" ]]; then "${a[$(( i + 2 ))]}"; return; fi
+    done
 }
 
 return 0

@@ -226,3 +226,32 @@ test_dup_group_and_lines() {
     assert_contains "keep  a/one.mp4" "$out" "dup: the kept file"
     assert_contains "extra b/two.mp4" "$out" "dup: the extra copy"
 }
+
+test_sixel_off_without_a_terminal() {
+    local out
+    out="$(UI_SIXEL=""; ui_sixel_on </dev/null; echo "$? $UI_SIXEL")"
+    assert_equals "1 off" "$out" "sixel: nothing is asked and characters are used without a terminal"
+}
+
+test_sixel_picture_fits_the_space() {
+    local out
+    # a stand-in for img2sixel that makes a picture 1.5 times as wide as high
+    img2sixel() { local w=0; [[ "$2" == -h ]] && w=$(( $3 * 3 / 2 )) || w=$3; printf '\033Pq"1;1;%d;10#0~\033\\\n' "$w"; }
+    out="$(ui_sixel cover.jpg 40 7; echo "$? $UI_SIXEL_DATA")"
+    assert_contains '0 ' "$out" "sixel: made"
+    assert_contains '1;1;207;10' "$out" "sixel: as high as the space, in whole sixels"
+    out="$(ui_sixel cover.jpg 10 7; echo "$UI_SIXEL_DATA")"
+    assert_contains '1;1;100;10' "$out" "sixel: a wide picture is held to the width"
+    img2sixel() { return 1; }
+    ui_sixel cover.jpg 10 7; assert_equals "1" "$?" "sixel: a file that is no picture is refused"
+    unset -f img2sixel
+}
+
+test_menu_paint_drops_a_cut_off_picture() {
+    local out
+    out="$(UI_M_LINES=(a b c $'num\0337PICTURE\0338' d prompt); UI_M_SEL=-1; UI_M_ROWS=10; UI_PIC_ROWS=2; UI_M_TOP=0; _ui_menu_paint)"
+    assert_contains "PICTURE" "$out" "menu: a picture that fits is drawn"
+    out="$(UI_M_LINES=(a b c $'num\0337PICTURE\0338' d prompt); UI_M_SEL=-1; UI_M_ROWS=4; UI_PIC_ROWS=2; UI_M_TOP=2; _ui_menu_paint)"
+    assert_not_contains "PICTURE" "$out" "menu: a picture with its top scrolled away is left out"
+    assert_contains "num" "$out" "menu: the text on its line stays"
+}

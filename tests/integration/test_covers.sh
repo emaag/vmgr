@@ -62,7 +62,7 @@ test_covers_videos_only() {
     mkdir -p "$TEST_TMPDIR/Cat/Empty"
     COVER_REQUIRE_VIDEOS=true
     local out; out=$(check_cover_art "$TEST_TMPDIR" 2>&1)
-    assert_contains "Checked 1 folders: 0 with a cover, 1 missing" "$out" "covers: only folders holding videos checked"
+    assert_contains "Checked 1 folder: 0 with a cover, 1 missing" "$out" "covers: only folders holding videos checked"
     _teardown
 }
 

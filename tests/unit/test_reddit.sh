@@ -285,7 +285,7 @@ test_only_galleries_is_reported_and_leaves_no_empty_folder() {
     out="$(download_subreddit_images "galleryonly" "$OUT" 5 2>&1)" || rc=$?
     assert_equals "1" "$rc" "galleries only: reported as a failure, not a success"
     assert_contains "Nothing was downloaded" "$out" "galleries only: says nothing was downloaded"
-    assert_contains "gallery post(s) were skipped" "$out" "galleries only: says why"
+    assert_contains "1 gallery post skipped" "$out" "galleries only: says why"
     assert_file_not_exists "$OUT" "galleries only: no empty folder"
     _dl_teardown
 }

@@ -192,7 +192,7 @@ _movie_rename_one() {
     fi
 
     local note=""
-    (( ${#from[@]} > 0 )) && note=" (and ${#from[@]} file name(s) in it)"
+    (( ${#from[@]} > 0 )) && note=" (and $(plural ${#from[@]} "file name") in it)"
     if [[ "$apply" != true || "$DRY_RUN" == true ]]; then
         ui_change_line "$old" "$new$note" true
         ((STATS[movies_renamed]++))
@@ -402,7 +402,7 @@ library_health() {
         < <(find "$MOVIE_ROOT" -type f ! -path '*/.vmgr-trash/*' -print0 2>/dev/null | sort -z)
     total=${#files[@]}
     if (( total == 0 )); then log_info "No videos found in: $MOVIE_ROOT"; return 0; fi
-    log_info "Checking $total video(s) in: $MOVIE_ROOT"
+    log_info "Checking $(plural "$total" video) in: $MOVIE_ROOT"
 
     local reports="${LOG_DIR:-$HOME/.video-manager-logs}/health-reports" work
     mkdir -p "$reports" 2>/dev/null || reports="$(mktemp -d)"

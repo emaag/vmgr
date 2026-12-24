@@ -859,20 +859,20 @@ download_subreddit_images() {
     if [[ $downloaded -eq 0 && $skipped -eq 0 ]]; then
         # Nothing was saved: say why, and do not leave an empty folder we made
         log_warning "Nothing was downloaded from r/$subreddit"
-        [[ $galleries -gt 0 ]] && log_info "  $galleries gallery post(s) were skipped; galleries need Reddit API credentials (Reddit > Reddit API Setup)"
-        [[ $failed -gt 0 ]] && log_info "  $failed download(s) failed"
+        [[ $galleries -gt 0 ]] && log_info "  $(plural "$galleries" "gallery post") skipped; galleries need Reddit API credentials (Reddit > Reddit API Setup)"
+        [[ $failed -gt 0 ]] && log_info "  $(plural "$failed" download) failed"
         [[ $galleries -eq 0 && $failed -eq 0 ]] && log_info "  No image or video posts were found (text posts and links to other sites are not downloaded)"
         [[ -n "$sites" ]] && log_info "  Links to sites vmgr does not download from: $sites"
         $made_dir && rmdir "$output_dir" 2>/dev/null
         return 1
     fi
 
-    log_success "Downloaded $downloaded items from r/$subreddit"
+    log_success "Downloaded $(plural "$downloaded" item) from r/$subreddit"
     [[ $skipped -gt 0 ]] && log_info "Skipped $skipped (already existed)"
     [[ $before_all -gt 0 ]] && log_info "Skipped $before_all downloaded before (--again fetches them anyway)"
-    [[ $galleries -gt 0 ]] && log_warning "Skipped $galleries gallery post(s) — galleries need Reddit API credentials (Reddit > Reddit API Setup)"
+    [[ $galleries -gt 0 ]] && log_warning "Skipped $(plural "$galleries" "gallery post") — galleries need Reddit API credentials (Reddit > Reddit API Setup)"
     [[ -n "$sites" ]] && log_info "Not downloaded, links to other sites: $sites"
-    [[ $failed -gt 0 ]] && log_warning "$failed downloads failed"
+    [[ $failed -gt 0 ]] && log_warning "$(plural "$failed" download) failed"
     return 0
 }
 

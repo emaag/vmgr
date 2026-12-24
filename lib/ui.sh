@@ -41,7 +41,9 @@ show_header() {
     fi
 
     ui_box_top
-    ui_box_row "VIDEO MANAGER ULTIMATE" "${UI_TITLE}VIDEO MANAGER ULTIMATE${COLOR_RESET}" \
+    local name_styled
+    _ui_blend "VIDEO MANAGER ULTIMATE" name_styled
+    ui_box_row "VIDEO MANAGER ULTIMATE" "$name_styled" \
                "v${SCRIPT_VERSION}" "${UI_DIM}v${SCRIPT_VERSION}${COLOR_RESET}"
     ui_box_row "$dry_plain" "$dry_styled" "$folder" "$folder_styled"
     ui_box_bottom
@@ -56,6 +58,7 @@ show_screen() {
 
 show_main_menu() {
     show_header
+    show_library_glance
 
     ui_title "MAIN MENU"
     ui_item 1 "File Operations"      "Rename, organize, flatten"
@@ -497,6 +500,33 @@ show_utilities_menu() {
     ui_prompt
 }
 
+# Choosing a theme applies it at once, so this screen is its own preview
+show_theme_menu() {
+    show_header
+    ui_title "COLOUR THEME"
+    local i name now
+    for i in "${!UI_THEMES[@]}"; do
+        name="${UI_THEMES[$i]}"; now=""
+        [[ "$name" == "$UI_THEME" ]] && now="  ${UI_DOT_ON} in use"
+        ui_item "$(( i + 1 ))" "${name^}$now"
+        [[ "$name" == plain ]] || printf '       %s\n' "$(_ui_swatch "$name")"
+    done
+    echo ""
+    local bar plain
+    _ui_bar 7 10 24 bar plain
+    printf '  %s   %s%s done%s   %s%s careful%s   %s%s failed%s\n\n' "$bar" "$UI_OK" "$SYMBOL_CHECK" "$COLOR_RESET" "$UI_WARN" "$UI_WARN_MARK" "$COLOR_RESET" "$UI_ERR" "$SYMBOL_CROSS" "$COLOR_RESET"
+    ui_item B "Back" "" back
+    ui_prompt "Try one"
+}
+
+_handle_theme_choice() {
+    case "$1" in
+        [1-6]) ui_set_theme "${UI_THEMES[$(( $1 - 1 ))]}" && ui_pref_set theme "$UI_THEME"; return 0 ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
 show_settings_menu() {
     show_header
 
@@ -511,6 +541,9 @@ show_settings_menu() {
     ui_item 3 "View Supported Extensions"
     ui_item 4 "Granular Controls"
     ui_item 5 "Organize Settings"
+    ui_item T "Colour theme" "${UI_THEME}"
+    local _pics=false; [[ "$(ui_pref covers)" != off ]] && _pics=true
+    ui_item_toggle C "Covers in the terminal" "$_pics"
     echo ""
     ui_section "Profiles"
     ui_item 6 "Save Configuration"  "" toggle
@@ -604,14 +637,14 @@ confirm_destructive_op() {
     count=${count:-0}
 
     echo ""
-    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} will affect ${COLOR_BOLD}${count}${COLOR_RESET} file(s) in:"
+    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} will affect ${COLOR_BOLD}${count}${COLOR_RESET} $( (( count == 1 )) && echo file || echo files) in:"
     echo -e "  ${COLOR_WHITE}${directory}${COLOR_RESET}"
 
     if [[ "${count:-0}" -eq 0 && "$depth_mode" != "deep" ]]; then
         local nested
         nested=$(find "$directory" -mindepth 2 -type f ! -path '*/.vmgr-trash/*' | grep -ciE '\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|3gp)$' 2>/dev/null || true)
         if [[ "${nested:-0}" -gt 0 ]]; then
-            echo -e "${COLOR_CYAN}Note:${COLOR_RESET} ${nested} video(s) are in subfolders; this operation only looks at files directly in this folder."
+            echo -e "${COLOR_CYAN}Note:${COLOR_RESET} ${nested} $( (( nested == 1 )) && echo "video is" || echo "videos are") in subfolders; this operation only looks at files directly in this folder."
             echo -e "      Use Flatten Directory first, or pick a subfolder."
         fi
     fi
@@ -1016,14 +1049,52 @@ show_movies_menu() {
     ui_item 2 "Save movie details" "For Jellyfin and Kodi"
     ui_item 3 "Rename movie folders" "Preview first"
     ui_item 4 "Library health" "Broken, missing, copies"
+    ui_item W "Poster wall" "Every cover on one web page"
     echo ""
     ui_section "Settings"
+    local _lib; _lib="$(ui_pref library)"
+    [[ -n "$_lib" ]] && _ui_short_path "$_lib" 50 _lib
+    ui_item M "My library folder" "${_lib:-not chosen}"
     ui_item 5 "Folder names" "${MOVIE_NAME_PATTERN}"
     ui_item_toggle 6 "Subtitles for new movies" "${MOVIE_SUBTITLES:-false}"
     ui_item 7 "Low resolution is below" "${HEALTH_MIN_HEIGHT}p"
     echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
+}
+
+# These work on the folder chosen before, so one screen can lead to the next
+_movie_wall_here() {
+    reset_statistics
+    start_operation "Poster Wall"
+    library_gallery "$TARGET_FOLDER"
+    end_operation
+    [[ -n "$GALLERY_FILE" ]] && ui_confirm "Open it in your browser?" y && gallery_open
+    ui_pause
+}
+_movie_details_here() {
+    reset_statistics
+    start_operation "Save Movie Details"
+    movie_details "$TARGET_FOLDER"
+    end_operation
+    ui_pause_next W "Poster wall" _movie_wall_here
+}
+_movie_health_here() {
+    reset_statistics
+    start_operation "Library Health"
+    library_health "$TARGET_FOLDER"
+    end_operation
+    ui_pause_next C "Get the missing covers" _covers_check_here D "Save the missing details" _movie_details_here
+}
+_covers_check_here() {
+    reset_statistics
+    start_operation "Check Cover Art"
+    local _make="$COVER_MAKE"; COVER_MAKE=false
+    check_cover_art "$TARGET_FOLDER"
+    _covers_offer_create
+    COVER_MAKE="$_make"
+    end_operation
+    ui_pause_next W "Poster wall" _movie_wall_here
 }
 
 _handle_movies_choice() {
@@ -1047,7 +1118,7 @@ _handle_movies_choice() {
             fi
             end_operation
             DRY_RUN="$_dry"
-            ui_pause
+            ui_pause_next W "Poster wall" _movie_wall_here H "Library health" _movie_health_here
             return 0
             ;;
         2)
@@ -1056,7 +1127,7 @@ _handle_movies_choice() {
             start_operation "Save Movie Details"
             movie_details "$TARGET_FOLDER"
             end_operation
-            ui_pause
+            ui_pause_next W "Poster wall" _movie_wall_here
             return 0
             ;;
         3)
@@ -1065,7 +1136,7 @@ _handle_movies_choice() {
             local _dry="$DRY_RUN"
             start_operation "Rename Movies"
             movie_rename "$TARGET_FOLDER" false
-            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] > 0 )) && ui_confirm "Rename these ${STATS[movies_renamed]} now?"; then
+            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] > 0 )) && ui_confirm "Rename $(plural "${STATS[movies_renamed]}" movie) now?"; then
                 reset_statistics
                 movie_rename "$TARGET_FOLDER" true
             else
@@ -1073,15 +1144,23 @@ _handle_movies_choice() {
             fi
             end_operation
             DRY_RUN="$_dry"
-            ui_pause
+            ui_pause_next W "Poster wall" _movie_wall_here H "Library health" _movie_health_here
             return 0
             ;;
         4)
             get_directory_input || return 0
-            start_operation "Library Health"
-            library_health "$TARGET_FOLDER"
-            end_operation
-            ui_pause
+            _movie_health_here
+            return 0
+            ;;
+        w|W)
+            get_directory_input || return 0
+            _movie_wall_here
+            return 0
+            ;;
+        m|M)
+            get_directory_input || return 0
+            ui_pref_set library "$TARGET_FOLDER"
+            library_stats_refresh 0
             return 0
             ;;
         5)
@@ -1133,13 +1212,7 @@ _handle_covers_choice() {
     case "$choice" in
         1)
             if get_directory_input; then
-                start_operation "Check Cover Art"
-                local _make="$COVER_MAKE"; COVER_MAKE=false
-                check_cover_art "$TARGET_FOLDER"
-                _covers_offer_create
-                COVER_MAKE="$_make"
-                end_operation
-                ui_pause
+                _covers_check_here
             fi
             return 0
             ;;
@@ -1962,6 +2035,14 @@ _handle_settings_choice() {
             handle_granular_controls
             return 0
             ;;
+        t|T) run_menu_loop show_theme_menu _handle_theme_choice false; return 0 ;;
+        c|C)
+            if [[ "$(ui_pref covers)" == off ]]; then
+                ui_pref_set covers on
+                command -v chafa >/dev/null 2>&1 || { log_info "Pictures need chafa. Install it with: sudo apt install chafa"; ui_pause; }
+            else ui_pref_set covers off; fi
+            return 0
+            ;;
         5)
             handle_organize_settings
             return 0
@@ -2336,6 +2417,7 @@ handle_reddit() {
 interactive_menu() {
     local choice
     while true; do
+        library_stats_refresh
         ui_draw show_main_menu
         ui_read_choice choice || { echo ""; exit 0; }
         [[ "$choice" == ESC ]] && continue

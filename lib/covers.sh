@@ -103,13 +103,13 @@ _cover_make_one() {
 # ffmpeg: write one JPEG from an image or from one video frame.
 # Args: $1 source, $2 output, $3 seek seconds (empty for an image). Prints the
 # last ffmpeg error line on failure. -ss is only for video: on a JPEG it makes
-# ffmpeg write an empty file without any error.
+# ffmpeg write an empty file without any error. -update 1: a % in the path is just a %.
 _cover_encode() {
     local src="$1" out="$2" ss="${3:-}" msg
     local -a seek=() vf=()
     [[ -n "$ss" ]] && seek=(-ss "$ss")
     (( ${COVER_WIDTH:-0} > 0 )) && vf=(-vf "scale=min(${COVER_WIDTH}\\,iw):-2")
-    msg=$(ffmpeg -v error -y "${seek[@]}" -i "$src" -frames:v 1 "${vf[@]}" -q:v "${COVER_QUALITY:-3}" "$out" 2>&1 </dev/null)
+    msg=$(ffmpeg -v error -y "${seek[@]}" -i "$src" -frames:v 1 "${vf[@]}" -q:v "${COVER_QUALITY:-3}" -update 1 "$out" 2>&1 </dev/null)
     if [[ -s "$out" ]]; then return 0; fi
     rm -f "$out" 2>/dev/null
     printf '%s\n' "${msg:-no frame written}"
@@ -151,7 +151,7 @@ _cover_query() {
 _cover_norm() {
     local t="${1,,}"
     t="${t//\&/and}"
-    while [[ "$t" =~ ^(|.*[^0-9])0+([0-9].*)$ ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
+    while [[ "$t" =~ ^(.*[^0-9])?0+([0-9].*)$ ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
     printf '%s' "${t//[^[:alnum:]]/}"
 }
 
@@ -189,18 +189,96 @@ _tpdb_pick_menu() {
         ui_item "$(( i + 1 ))" "$title" "${info%$'\r'}"
     done
     echo ""
+    if (( ${#TPDB_ART[@]} > 0 )); then
+        (( ${TPDB_ART_FITS:-0} )) && printf '%s\n' "${TPDB_ART[@]}" ""
+        if [[ "$UI_SIXEL" == on ]]; then ui_item V "Look at the covers larger"
+        elif (( ! ${TPDB_ART_FITS:-0} )); then ui_item V "Look at the covers"; fi
+    fi
     ui_item S "None of these, skip it"
     ui_item X "Stop asking, skip all unclear ones" "" back
     ui_prompt
 }
 
+# Get the covers of the movies in TPDB_PICK, a row of small pictures $1 lines high with
+# their numbers underneath, into TPDB_ART. Leaves it empty when they cannot be shown.
+_tpdb_art() {
+    local rows="$1" cols work i n=${#TPDB_PICK[@]} width url line r
+    local -a cells=()
+    local sixel=0 pictures="" sizes='.small? // .full?'
+    TPDB_ART=()
+    cols="$(tput cols 2>/dev/null || echo 80)"
+    if ui_sixel_on; then
+        sixel=1; sizes='.large? // .full? // .small?'
+        # as large as lets all of them fit side by side
+        r=$(( ((cols - 2) / n - 3) * 2 / 3 ))
+        (( r >= 7 && r < rows )) && rows=$r
+    fi
+    UI_PIC_ROWS=$rows
+    width=$(( rows * 3 / 2 + 1 ))
+    (( n * (width + 2) + 2 > cols )) && n=$(( (cols - 2) / (width + 2) ))
+    (( n > 0 )) || return 0
+    if [[ "${TPDB_ART_FOR:-}" != "$TPDB_PICK_NAME" || ! -d "${TPDB_ART_DIR:-}" ]]; then
+        [[ -n "${TPDB_ART_DIR:-}" ]] && rm -rf -- "$TPDB_ART_DIR"
+        TPDB_ART_DIR="$(mktemp -d)" || return 0
+        TPDB_ART_FOR="$TPDB_PICK_NAME"
+        for i in "${!TPDB_PICK[@]}"; do
+            url="$(jq -r ".background | $sizes // \"\"" <<< "${TPDB_PICK[$i]}" | tr -d '\r')"
+            [[ "$url" == "$COVER_TPDB_CDN"* ]] || continue
+            curl -sSf -m 15 -A vmgr -o "$TPDB_ART_DIR/$i" "$url" 2>/dev/null </dev/null &
+        done
+        wait
+    fi
+    for (( r = 0; r <= rows; r++ )); do TPDB_ART[$r]=$'\033[K'; done     # the pictures have gaps between them
+    local any=0
+    for (( i = 0; i < n; i++ )); do
+        cells=()
+        if (( sixel )) && [[ -s "$TPDB_ART_DIR/$i" ]] && ui_sixel "$TPDB_ART_DIR/$i" "$width" "$rows"; then
+            printf -v line '\033[%dG%s' $(( 3 + i * (width + 2) )) "$UI_SIXEL_DATA"
+            pictures+=$'\0337'$'\033['"${rows}A$line"$'\0338'; any=1
+        elif [[ -s "$TPDB_ART_DIR/$i" ]] && ui_picture "$TPDB_ART_DIR/$i" "$width" "$rows"; then cells=("${UI_PIC[@]}"); any=1
+        else cells=("" "" "  no cover"); fi
+        for (( r = 0; r < rows; r++ )); do
+            printf -v line '\033[%dG%s%s' $(( 3 + i * (width + 2) )) "${cells[$r]:-}" "$COLOR_RESET"
+            TPDB_ART[$r]+="$line"
+        done
+        printf -v line '\033[%dG%s %s %s' $(( 3 + i * (width + 2) + width / 2 - 2 )) "$UI_CHIP" "$(( i + 1 ))" "$COLOR_RESET"
+        TPDB_ART[$rows]+="$line"
+    done
+    # real pictures go last, on the line with the numbers: text written later erases them
+    TPDB_ART[$rows]+="$pictures"
+    (( any )) || TPDB_ART=()
+}
+
+# The covers as large as the window allows
+_tpdb_art_menu() {
+    printf '  %s%s%s\n\n' "$UI_TITLE" "$TPDB_PICK_NAME" "$COLOR_RESET"
+    printf '%s\n' "${TPDB_ART[@]}"
+    ui_prompt "Number of the movie, any other key goes back"
+}
+
 # Ask which of the movies in TPDB_PICK it is. Sets TPDB_HIT; returns 1 when none.
 _tpdb_pick() {
-    local choice
+    local choice rows=0 room=0 TPDB_ART=() TPDB_ART_FITS=0
+    if [[ -t 1 ]] && ui_pictures_on; then
+        rows="$(tput lines 2>/dev/null || echo 24)"
+        room=$(( rows - 19 - ${#TPDB_PICK[@]} ))
+        ui_sixel_on && room=$(( room - 1 ))      # the line for the larger covers
+        (( room > 14 )) && room=14
+        (( room >= 7 )) && TPDB_ART_FITS=1 || room=7
+        printf '  %sGetting the covers...%s\n' "$UI_DIM" "$COLOR_RESET"
+        _tpdb_art "$room"
+    fi
     while true; do
         ui_pick choice _tpdb_pick_menu || { TPDB_CHOOSE=false; return 1; }
         case "$choice" in
             s|S) return 1 ;;
+            v|V)
+                (( ${#TPDB_ART[@]} > 0 )) || continue
+                _tpdb_art $(( rows - 7 ))
+                ui_pick choice _tpdb_art_menu || return 1
+                _tpdb_art "$room"
+                if [[ "$choice" == [1-9] && -n "${TPDB_PICK[$(( choice - 1 ))]:-}" ]]; then TPDB_HIT="${TPDB_PICK[$(( choice - 1 ))]}"; return 0; fi
+                ;;
             x|X|ESC) TPDB_CHOOSE=false; return 1 ;;
             [1-9]) if [[ -n "${TPDB_PICK[$(( choice - 1 ))]:-}" ]]; then TPDB_HIT="${TPDB_PICK[$(( choice - 1 ))]}"; return 0; fi ;;
         esac
@@ -279,7 +357,10 @@ _tpdb_lookup() {
         TPDB_PICK=("${hits[@]}" "${other[@]}")
         TPDB_PICK=("${TPDB_PICK[@]:0:9}")
         TPDB_PICK_NAME="$rel"
-        if _tpdb_pick; then TPDB_CHOSEN["$name"]="$TPDB_HIT"; return 0; fi
+        _tpdb_pick; rc=$?
+        [[ -n "${TPDB_ART_DIR:-}" ]] && rm -rf -- "$TPDB_ART_DIR"
+        TPDB_ART_DIR=""
+        if (( rc == 0 )); then TPDB_CHOSEN["$name"]="$TPDB_HIT"; return 0; fi
         TPDB_CHOSEN["$name"]="-"
         return 1
     fi
@@ -473,18 +554,18 @@ check_cover_art() {
 
     echo ""
     if [[ "$COVER_SHOW_PRESENT" == true && ${#present[@]} -gt 0 ]]; then
-        echo -e "${COLOR_BOLD}${COLOR_GREEN}Folders WITH a cover:${COLOR_RESET}"
+        echo -e "${COLOR_BOLD}${COLOR_GREEN}Have a cover:${COLOR_RESET}"
         printf '  %s\n' "${present[@]}"
         echo ""
     fi
     if [[ ${#missing[@]} -gt 0 ]]; then
-        echo -e "${COLOR_BOLD}${COLOR_YELLOW}Folders MISSING ${COVER_FILENAMES:-folder.jpg}:${COLOR_RESET}"
+        echo -e "${COLOR_BOLD}${COLOR_YELLOW}No cover yet (${COVER_FILENAMES:-folder.jpg}):${COLOR_RESET}"
         printf '  %s\n' "${missing[@]}"
         echo ""
     fi
 
     if [[ ${#backless[@]} -gt 0 ]]; then
-        echo -e "${COLOR_BOLD}${COLOR_YELLOW}Folders with a cover but no ${COVER_BACK_FILENAME:-2.jpg}:${COLOR_RESET}"
+        echo -e "${COLOR_BOLD}${COLOR_YELLOW}No back cover yet (${COVER_BACK_FILENAME:-2.jpg}):${COLOR_RESET}"
         printf '  %s\n' "${backless[@]}"
         echo ""
     fi
@@ -548,15 +629,19 @@ check_cover_art() {
             STATS[covers_made]=$made
             STATS[covers_backs]=$backs
             [[ "$DRY_RUN" == true ]] || STATS[covers_missing]=$(( ${#missing[@]} - made ))
-            (( ${#backless[@]} > 0 )) && extra=", $backs back covers $([[ "$DRY_RUN" == true ]] && echo "would be added" || echo added)"
+            (( ${#backless[@]} > 0 )) && extra=", $(plural "$backs" "back cover") $([[ "$DRY_RUN" == true ]] && echo "would be added" || echo added)"
             (( unclear > 0 )) && extra+=", $unclear unclear"
             echo ""
-            echo -e "${COLOR_BOLD}$made $([[ "$DRY_RUN" == true ]] && echo "would be created" || echo created), $nosrc with nothing to make one from, $failed failed$extra.${COLOR_RESET}"
+            (( nosrc > 0 )) && extra=", $nosrc with nothing to make one from$extra"
+            (( failed > 0 )) && extra+=", $failed failed"
+            echo -e "${COLOR_BOLD}$(plural "$made" cover) $([[ "$DRY_RUN" == true ]] && echo "would be created" || echo created)$extra.${COLOR_RESET}"
             echo ""
         fi
     fi
 
-    echo -e "${COLOR_BOLD}Checked $checked folders: ${#present[@]} with a cover, ${#missing[@]} missing (skipped $skipped)${COLOR_RESET}"
+    local left=${STATS[covers_missing]} skip_note=""
+    (( skipped > 0 )) && skip_note=" ($(plural "$skipped" folder) skipped)"
+    echo -e "${COLOR_BOLD}Checked $(plural "$checked" folder): $(( checked - left )) with a cover, $left missing$skip_note${COLOR_RESET}"
     return 0
 }
 
