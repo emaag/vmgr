@@ -39,6 +39,10 @@
 ./video-manager-ultimate.sh junk /path
 ./video-manager-ultimate.sh junk /path --junk-ext nfo,url --junk-partial --apply
 
+# Get front (folder.jpg) and back (2.jpg) covers from ThePornDB; preview first.
+# Needs an API token in ~/.config/vmgr/tpdb_token; folder names are sent as searches.
+./video-manager-ultimate.sh --dry-run covers /path --fetch-covers
+./video-manager-ultimate.sh covers /path --fetch-covers
 # Report folders missing a cover image (folder.jpg)
 ./video-manager-ultimate.sh covers /path
 ./video-manager-ultimate.sh covers /path --cover-name folder.jpg,cover.jpg --all-folders --cover-report missing.txt

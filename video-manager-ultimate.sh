@@ -166,6 +166,9 @@ ${COLOR_BOLD}COVER OPTIONS:${COLOR_RESET}
     --cover-report <file>   Also write the missing folders to a file
     --make-covers           Create the missing covers: a frame from the folder's first
                             video, or folder.png converted (needs ffmpeg; honors --dry-run)
+    --fetch-covers          Like --make-covers, but first look each folder name up on
+                            ThePornDB and save folder.jpg (front) and 2.jpg (back).
+                            Needs a token in ~/.config/vmgr/tpdb_token
     --cover-position <pct>  Where in the video to take the frame, 1-99 (default 10)
     --cover-width <px>      Width of a created cover (default 640, 0 = original size)
 
@@ -567,6 +570,11 @@ parse_arguments() {
                 shift
                 ;;
             --make-covers)
+                COVER_MAKE=true
+                shift
+                ;;
+            --fetch-covers)
+                COVER_FETCH=true
                 COVER_MAKE=true
                 shift
                 ;;
