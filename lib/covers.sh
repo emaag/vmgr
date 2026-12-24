@@ -173,9 +173,11 @@ _cover_download() {
 }
 
 # Look one folder up by name and save its covers. Only an exact title match
-# counts. Returns: 0 saved/would save, 1 no match (a frame may be used instead),
+# counts. With $2 = back the front already exists and only the back is saved.
+# Returns: 0 saved/would save, 1 no match (a frame may be used instead),
 # 2 several matches, 3 download or search error, 4 stop asking (token or limit).
 _cover_fetch_one() {
+    local only="${2:-}"
     local dir="$1" rel="${1#"$COVER_ROOT"/}"
     [[ "$rel" == "$1" ]] && rel="$1"
     local name="${dir##*/}" query want year="" reply code
@@ -219,6 +221,18 @@ _cover_fetch_one() {
     IFS=$'\x1f' read -r title date front back <<< "${hits[0]}"
     local target_name="${COVER_FILENAMES%%,*}" back_name="${COVER_BACK_FILENAME:-2.jpg}"
     target_name="${target_name// /}"
+    if [[ "$only" == back ]]; then
+        [[ -z "$back" ]] && return 1
+        if [[ "$DRY_RUN" == true ]]; then
+            echo -e "  ${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would save $back_name from \"$title\" ${date:0:4}: $rel"
+        elif _cover_download "$back" "$dir/$back_name"; then
+            echo -e "  ${COLOR_GREEN}saved${COLOR_RESET} $back_name from \"$title\" ${date:0:4}: $rel"
+        else
+            echo -e "  ${COLOR_RED}failed${COLOR_RESET} to download the back cover: $rel"
+            return 3
+        fi
+        return 0
+    fi
     local both="$target_name"
     if [[ -z "$back" ]]; then both+=" (no back cover listed)"
     elif [[ -e "$dir/$back_name" ]]; then back=""; both+=" (kept the existing $back_name)"
@@ -259,7 +273,9 @@ check_cover_art() {
     log_info "Looking for ${COVER_FILENAMES:-folder.jpg} in: $directory"
 
     # One pass over directories, one over files (cheap on network shares)
-    local -A has_cover=() has_video=() is_parent=()
+    local -A has_cover=() has_back=() has_video=() is_parent=()
+    local back_wanted="${COVER_BACK_FILENAME:-2.jpg}" fetch="${COVER_FETCH:-false}"
+    [[ "$COVER_CASE_INSENSITIVE" == true ]] && back_wanted="${back_wanted,,}"
     local dir file base
     while IFS= read -r -d '' dir; do
         all_dirs+=("$dir")
@@ -270,6 +286,7 @@ check_cover_art() {
         dir="${file%/*}"
         base="${file##*/}"
         [[ "$COVER_CASE_INSENSITIVE" == true ]] && base="${base,,}"
+        [[ "$base" == "$back_wanted" ]] && has_back["$dir"]=1
         for name in "${wanted[@]}"; do
             if [[ "$base" == "$name" ]]; then
                 has_cover["$dir"]=1
@@ -282,6 +299,7 @@ check_cover_art() {
     done < <(find "$directory" -type f ! -path '*/.vmgr-trash*' -print0)
 
     local checked=0 skipped=0
+    local -a backless=()
     for dir in "${all_dirs[@]}"; do
         if [[ "$COVER_LEAF_ONLY" == true && -n "${is_parent[$dir]:-}" ]] ||
            [[ "$COVER_REQUIRE_VIDEOS" == true && -z "${has_video[$dir]:-}" ]]; then
@@ -291,6 +309,7 @@ check_cover_art() {
         ((checked++))
         if [[ -n "${has_cover[$dir]:-}" ]]; then
             present+=("$dir")
+            [[ "$fetch" == true && -z "${has_back[$dir]:-}" ]] && backless+=("$dir")
         else
             missing+=("$dir")
         fi
@@ -308,6 +327,12 @@ check_cover_art() {
         echo ""
     fi
 
+    if [[ ${#backless[@]} -gt 0 ]]; then
+        echo -e "${COLOR_BOLD}${COLOR_YELLOW}Folders with a cover but no ${COVER_BACK_FILENAME:-2.jpg}:${COLOR_RESET}"
+        printf '  %s\n' "${backless[@]}"
+        echo ""
+    fi
+
     if [[ -n "$COVER_REPORT_FILE" ]]; then
         if printf '%s\n' "${missing[@]}" > "$COVER_REPORT_FILE" 2>/dev/null; then
             log_info "Missing-cover list written to: $COVER_REPORT_FILE"
@@ -316,8 +341,8 @@ check_cover_art() {
         fi
     fi
 
-    if [[ "$COVER_MAKE" == true && ${#missing[@]} -gt 0 ]]; then
-        local fetch="${COVER_FETCH:-false}" have_ff=true problem=""
+    if [[ "$COVER_MAKE" == true ]] && (( ${#missing[@]} + ${#backless[@]} > 0 )); then
+        local have_ff=true problem=""
         command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 || have_ff=false
         if [[ "$fetch" == true ]]; then
             if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
@@ -353,7 +378,20 @@ check_cover_art() {
                 _cover_make_one "$d"; rc=$?
                 case $rc in 0) ((made++)) ;; 1) ((nosrc++)) ;; *) ((failed++)) ;; esac
             done
-            (( unclear > 0 )) && extra=", $unclear unclear"
+            local backs=0
+            for d in "${backless[@]}"; do
+                (( asked++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
+                _cover_fetch_one "$d" back; rc=$?
+                case $rc in
+                    0) ((backs++)) ;;
+                    1) echo -e "  ${COLOR_YELLOW}no back cover found:${COLOR_RESET} ${d#"$directory"/}" ;;
+                    2) ((unclear++)) ;;
+                    3) ((failed++)) ;;
+                    4) break ;;
+                esac
+            done
+            (( ${#backless[@]} > 0 )) && extra=", $backs back covers $([[ "$DRY_RUN" == true ]] && echo "would be added" || echo added)"
+            (( unclear > 0 )) && extra+=", $unclear unclear"
             echo ""
             echo -e "${COLOR_BOLD}$made $([[ "$DRY_RUN" == true ]] && echo "would be created" || echo created), $nosrc with nothing to make one from, $failed failed$extra.${COLOR_RESET}"
             echo ""
