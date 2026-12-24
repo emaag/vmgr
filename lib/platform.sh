@@ -14,6 +14,29 @@
 #
 ################################################################################
 
+# Git Bash runs a native Windows jq, which ends lines with CRLF and lets MSYS
+# rewrite path-like values. Ask for LF output, keep --arg values as they are and
+# convert only file operands.
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]] && command jq -b -n 1 >/dev/null 2>&1; then
+    jq() {
+        local -a args=()
+        local a keep=0
+        for a in "$@"; do
+            if (( keep > 0 )); then
+                keep=$(( keep - 1 ))
+            else
+                case "$a" in
+                    --arg|--argjson)       keep=2 ;;
+                    --slurpfile|--rawfile) keep=1 ;;
+                    /*) [[ -e "$a" ]] && a=$(cygpath -m "$a") ;;
+                esac
+            fi
+            args+=("$a")
+        done
+        MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' command jq -b "${args[@]}"
+    }
+fi
+
 # Detect operating system
 # Sets OS_TYPE global variable
 # Returns: 0 on success

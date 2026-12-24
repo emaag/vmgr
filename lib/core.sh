@@ -15,6 +15,10 @@
 ################################################################################
 
 # Script metadata
+# bash 5.2 replaces & in ${var//pattern/text} with the matched text, which mangles
+# titles like "Girls & Boys"; keep replacement text literal
+shopt -u patsub_replacement 2>/dev/null || true
+
 readonly SCRIPT_VERSION="1.12.0"
 readonly SCRIPT_NAME="Video Manager Ultimate - Bash Edition"
 readonly SCRIPT_DATE="2026-11-21"
@@ -198,6 +202,8 @@ COVER_MAKE=false               # Create the missing covers (needs ffmpeg)
 COVER_FRAME_PERCENT=10         # Where in the video to take the frame
 COVER_WIDTH=640                # Width of a created cover in pixels (0 = original)
 COVER_QUALITY=3                # ffmpeg JPEG quality, 2 (best) to 31
+MUSIC_PATTERN="{albumartist}/{album}/{track} - {title}"  # Where `music` puts a file (/ starts a folder)
+MUSIC_DEST=""                  # Root of the organized library (default: the scanned folder)
 DUPLICATE_REPORT_GROUPS=200 # Groups the duplicate report prints (the summary always counts all)
 CATALOG_STALE_DAYS=30       # Warn when a drive has not been scanned for this many days
 CATALOG_OFFLINE_RETENTION=90 # Days to keep offline drive data (0=forever)
@@ -206,6 +212,7 @@ CATALOG_OFFLINE_RETENTION=90 # Days to keep offline drive data (0=forever)
 CATALOG_VIDEOS=true # Catalog video files
 CATALOG_IMAGES=true # Catalog image files
 CATALOG_AUDIO=true # Catalog audio files
+CATALOG_PARALLEL=8   # Metadata probes run at once (a network drive is mostly waiting)
 
 # Statistics tracking
 declare -gA STATS

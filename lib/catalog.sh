@@ -13,7 +13,7 @@
 # Data: CATALOG_DB holds one record per file, CATALOG_DRIVES_DB one per drive.
 # Requires jq.
 #
-# Dependencies: core.sh, logging.sh, platform.sh, utils.sh, duplicates.sh
+# Dependencies: core.sh, logging.sh, platform.sh, utils.sh, duplicates.sh, music.sh
 #
 
 ################################################################################
@@ -365,21 +365,26 @@ _catalog_inventory() {
 _catalog_metadata() {
     local file="$1" type="$2" k v w="" h="" line
     CAT_DURATION=""; CAT_RES=""; CAT_DIMS=""; CAT_CODEC=""; CAT_CAMERA=""; CAT_DATE=""
+    _music_reset_tags
     [[ "$CATALOG_INCLUDE_METADATA" == true ]] || return 0
 
     case "$type" in
         video|audio)
             command -v ffprobe >/dev/null 2>&1 || return 0
-            local sel="v:0"; [[ "$type" == audio ]] && sel="a:0"
+            # audio also asks for the tags and bit rate in the same probe
+            local sel="v:0" entries="stream=width,height,codec_name:format=duration"
+            [[ "$type" == audio ]] && { sel="a:0"; entries="stream=codec_name:format=duration,bit_rate:format_tags"; }
             while IFS='=' read -r k v; do
                 case "$k" in
                     width) w="$v" ;;
                     height) h="$v" ;;
                     codec_name) CAT_CODEC="$v" ;;
                     duration) CAT_DURATION="$v" ;;
+                    bit_rate) [[ "$v" =~ ^[0-9]+$ ]] && MUSIC_BITRATE="$v" ;;
+                    TAG:*) _music_take_tag "${k#TAG:}" "$v" ;;
                 esac
             done < <(ffprobe -v error -select_streams "$sel" \
-                        -show_entries stream=width,height,codec_name:format=duration \
+                        -show_entries "$entries" \
                         -of default=nw=1 "$file" 2>/dev/null)
             [[ "$w" =~ ^[0-9]+$ && "$h" =~ ^[0-9]+$ ]] && CAT_RES="${w}x${h}"
             [[ "$CAT_DURATION" == "N/A" ]] && CAT_DURATION=""
@@ -403,6 +408,37 @@ _catalog_metadata() {
 ################################################################################
 # CATALOG OPERATIONS
 ################################################################################
+
+# Probe the metadata of every file in a todo list (lines "rel US size US mtime"), up
+# to CATALOG_PARALLEL probes at once, writing one result file per line number into
+# the folder $3. Args: base path, todo file, result folder, line count
+_catalog_probe_all() {
+    local path="$1" todo="$2" outdir="$3" total="$4"
+    local jobs="${CATALOG_PARALLEL:-8}" n=0 running=0 rel size mtime ext start=$SECONDS
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || jobs=8
+    mkdir -p "$outdir"
+    local have_wait_n=false
+    (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3 ) )) && have_wait_n=true
+    while IFS="$_CAT_SEP" read -r rel size mtime; do
+        n=$(( n + 1 ))
+        ext="${rel##*.}"; [[ "$rel" == *.* ]] || ext=""
+        (
+            _catalog_media_type_set "$ext"
+            _catalog_metadata "$path/$rel" "$CAT_TYPE"
+            printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
+                "$CAT_DURATION" "$CAT_RES" "$CAT_DIMS" "$CAT_CODEC" "$CAT_CAMERA" "$CAT_DATE" \
+                "$MUSIC_ARTIST" "$MUSIC_ALBUMARTIST" "$MUSIC_ALBUM" "$MUSIC_TITLE" "$MUSIC_TRACK" "$MUSIC_DISC" \
+                "$MUSIC_YEAR" "$MUSIC_GENRE" "$MUSIC_BITRATE" > "$outdir/$n.tmp" && mv "$outdir/$n.tmp" "$outdir/$n"
+        ) &
+        running=$(( running + 1 ))
+        if (( running >= jobs )); then
+            if $have_wait_n; then wait -n 2>/dev/null; running=$(( running - 1 )); else wait; running=0; fi
+        fi
+        _catalog_tick "$n" "$total" "Reading metadata" "${rel##*/}" "$start"
+    done < "$todo"
+    wait
+    progress_break
+}
 
 # Catalog a drive (or any folder on one): index every media file, with size,
 # modification time, hash and metadata. Incremental: a file whose size and
@@ -489,7 +525,7 @@ catalog_drive() {
             while ((getline line < known) > 0) {
                 n = split(line, f, US)
                 if (n < 3) continue
-                ks[f[1]] = f[2]; km[f[1]] = f[3]; kh[f[1]] = (n >= 4 ? f[4] : "")
+                ks[f[1]] = f[2]; km[f[1]] = f[3]; kh[f[1]] = (n >= 4 ? f[4] : ""); kst[f[1]] = (n >= 5 ? f[5] : 0)
             }
             close(known)
         }
@@ -499,7 +535,7 @@ catalog_drive() {
             rel = $1; sz = $2; mt = $3; sub(/\..*$/, "", mt)
             rp = prefix rel
             seen[rp] = 1
-            if ((rp in ks) && ks[rp] == sz && km[rp] == mt && (needhash != 1 || kh[rp] != "")) {
+            if ((rp in ks) && ks[rp] == sz && km[rp] == mt && (needhash != 1 || kh[rp] != "") && kst[rp] != 1) {
                 print rp > keepf; same++; next
             }
             if (rp in ks) upd++; else add++
@@ -533,12 +569,20 @@ catalog_drive() {
         _catalog_hash_files "$work/hashlist" "$todo_count"
     fi
 
-    # Phase 3: build the records (metadata, when switched on, costs one probe per file)
+    # Phase 2b: probe every file's metadata, several at a time. Each probe is a
+    # round trip to the drive, so on a network share running them side by side is
+    # much faster than one after another. Results land in $work/meta/<line number>.
+    if [[ "$CATALOG_INCLUDE_METADATA" == true && $todo_count -gt 0 ]]; then
+        _catalog_probe_all "$path" "$work/todo" "$work/meta" "$todo_count"
+    fi
+
+    # Phase 3: build the records
     local total_todo=$todo_count i=0 vanished=0 build_start=$SECONDS
     while IFS="$_CAT_SEP" read -r rel size mtime; do
         i=$(( i + 1 ))
         # a file that disappeared since the listing (or a name that did not parse) is skipped
-        if [[ ! -f "$path/$rel" ]]; then vanished=$(( vanished + 1 )); continue; fi
+        # (a stat is a network round trip on a NAS: a file that was just probed is known to exist)
+        if [[ ! -f "$work/meta/$i" && ! -f "$path/$rel" ]]; then vanished=$(( vanished + 1 )); continue; fi
         relpath="${prefix}${rel}"
         ext="${rel##*.}"; [[ "$rel" == *.* ]] || ext=""
         _catalog_media_type_set "$ext"
@@ -547,11 +591,19 @@ catalog_drive() {
             hash="${CAT_HASHES["$path/$rel"]-}"
             [[ -n "$hash" ]] || hash="$(calculate_file_hash "$path/$rel")"   # the rare file the batch missed
         fi
-        _catalog_metadata "$path/$rel" "$CAT_TYPE"
+        if [[ "$CATALOG_INCLUDE_METADATA" == true && -f "$work/meta/$i" ]]; then
+            IFS="$_CAT_SEP" read -r CAT_DURATION CAT_RES CAT_DIMS CAT_CODEC CAT_CAMERA CAT_DATE \
+                MUSIC_ARTIST MUSIC_ALBUMARTIST MUSIC_ALBUM MUSIC_TITLE MUSIC_TRACK MUSIC_DISC \
+                MUSIC_YEAR MUSIC_GENRE MUSIC_BITRATE < "$work/meta/$i"
+        else
+            _catalog_metadata "$path/$rel" "$CAT_TYPE"
+        fi
 
-        printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
+        printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' \
             "$relpath" "$size" "$mtime" "$hash" "$CAT_TYPE" "${ext,,}" \
-            "$CAT_DURATION" "$CAT_RES" "$CAT_DIMS" "$CAT_CODEC" "$CAT_CAMERA" "$CAT_DATE"
+            "$CAT_DURATION" "$CAT_RES" "$CAT_DIMS" "$CAT_CODEC" "$CAT_CAMERA" "$CAT_DATE" \
+            "$MUSIC_ARTIST" "$MUSIC_ALBUMARTIST" "$MUSIC_ALBUM" "$MUSIC_TITLE" "$MUSIC_TRACK" "$MUSIC_YEAR" "$MUSIC_GENRE" "$MUSIC_BITRATE" \
+            "$([[ "$CAT_TYPE" == audio && "$CATALOG_INCLUDE_METADATA" == true ]] && echo 1)" "$MUSIC_DISC"
 
         _catalog_tick "$i" "$total_todo" "$([[ "$CATALOG_INCLUDE_METADATA" == true ]] && echo "Reading metadata" || echo "Preparing records")" "${rel##*/}" "$build_start"
     done < "$work/todo" > "$work/new"
@@ -594,6 +646,16 @@ catalog_drive() {
             codec: (.[9] | if . == "" then null else . end),
             camera: (.[10] | if . == "" then null else . end),
             date_taken: (.[11] | if . == "" then null else . end),
+            artist: (.[12] | if . == "" then null else . end),
+            album_artist: (.[13] | if . == "" then null else . end),
+            album: (.[14] | if . == "" then null else . end),
+            title: (.[15] | if . == "" then null else . end),
+            track: (.[16] | (try tonumber catch null)),
+            year: (.[17] | (try tonumber catch null)),
+            genre: (.[18] | if . == "" then null else . end),
+            bitrate: (.[19] | (try tonumber catch null)),
+            tagged: (.[20] == "1"),
+            disc: (.[21] | (try tonumber catch null)),
             last_scanned: $now
         }' "$work/new" > "$work/new.ndjson" || { log_error "Could not build the new records"; rm -rf "$work"; return 1; }
 
@@ -704,17 +766,20 @@ _CAT_AWK_UNESCAPE='
 # Print "relative_path US size US mtime US hash" for this drive's records under a
 # folder prefix, straight from the catalog text (no JSON parsing). Args: drive_id, prefix
 _catalog_known_index() {
-    LC_ALL=C grep -F "\"drive_id\":\"$1\"" "$CATALOG_DB" 2>/dev/null | LC_ALL=C awk -v p="$2" "
+    local needmeta=0
+    [[ "$CATALOG_INCLUDE_METADATA" == true ]] && needmeta=1
+    LC_ALL=C grep -F "\"drive_id\":\"$1\"" "$CATALOG_DB" 2>/dev/null | LC_ALL=C awk -v p="$2" -v needmeta="$needmeta" "
         $_CAT_AWK_UNESCAPE"'
         /^\{"video_id"/ {
             if (!match($0, /"relative_path":"([^"\\]|\\.)*"/)) next
             rel = unescape(substr($0, RSTART + 17, RLENGTH - 18))
             if (substr(rel, 1, length(p)) != p) next
-            size = 0; mt = 0; h = ""
+            size = 0; mt = 0; h = ""; stale = 0
+            if (needmeta == 1 && index($0, "\"media_type\":\"audio\"") && index($0, "\"tagged\":true") == 0) stale = 1
             if (match($0, /"file_size":[0-9]+/)) size = substr($0, RSTART + 12, RLENGTH - 12)
             if (match($0, /"mtime":[0-9]+/)) mt = substr($0, RSTART + 8, RLENGTH - 8)
             if (match($0, /"hash":"[0-9a-fA-F]+"/)) h = substr($0, RSTART + 8, RLENGTH - 9)
-            printf "%s\037%s\037%s\037%s\n", rel, size, mt, h
+            printf "%s\037%s\037%s\037%s\037%s\n", rel, size, mt, h, stale
         }'
 }
 
@@ -819,7 +884,33 @@ _catalog_parse_age() {
         printf "%d\n", s * m }'
 }
 
-# Search the catalog by name, hash, resolution or camera, optionally narrowed by
+# Accent folding for search: "bjork" finds "Björk". _CAT_FOLD_FROM/_TO are parallel
+# lists of accented letters and their plain forms; jq folds both sides with them and
+# the grep pre-filter turns each plain letter of the term into a class of its variants.
+_CAT_FOLD_FROM="ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžøØđĐłŁı"
+_CAT_FOLD_TO="aaaaaaceeeeiiiinooooouuuuyaaaaaaceeeeiiiinooooouuuuyyaaaaaaccccccccddeeeeeeeeeegggggggghhiiiiiiiiijjkkllllllnnnnnnoooooorrrrrrssssssssttttuuuuuuuuuuuuwwyyyzzzzzzooddlli"
+
+# Regex (for grep -iE) matching a term and its accented spellings. Characters that
+# are not letters or digits are escaped.
+_catalog_fold_regex() {
+    local term="$1" out="" c i from to j
+    from="$_CAT_FOLD_FROM"; to="$_CAT_FOLD_TO"
+    for (( i = 0; i < ${#term}; i++ )); do
+        c="${term:i:1}"
+        if [[ "$c" =~ [A-Za-z] ]]; then
+            local lc="${c,,}" cls="$c"
+            for (( j = 0; j < ${#to}; j++ )); do
+                [[ "${to:j:1}" == "$lc" ]] && cls+="${from:j:1}"
+            done
+            out+="[$cls]"
+        elif [[ "$c" =~ [0-9] ]]; then out+="$c"
+        else out+="\\$c"; fi
+    done
+    printf '%s' "$out"
+}
+
+# Search the catalog by name, hash, resolution, camera or audio tag (artist,
+# album, title), optionally narrowed by
 # CATALOG_FILTER_MIN_SIZE / _MAX_SIZE (bytes), _NEWER_DAYS / _OLDER_DAYS (by file
 # modification time) and _MIN_DURATION / _MAX_DURATION (seconds, needs metadata).
 # With at least one filter set the search term may be empty.
@@ -853,13 +944,16 @@ search_catalog() {
     if [[ -z "$term" || "$term" == *\"* || "$term" == *\\* ]]; then
         grep '^{"video_id"' "$CATALOG_DB" | sed 's/,$//' > "$cand"
     else
-        grep -iF -- "$term" "$CATALOG_DB" | grep '^{"video_id"' | sed 's/,$//' > "$cand"
+        grep -iE -- "$(_catalog_fold_regex "$term")" "$CATALOG_DB" | grep '^{"video_id"' | sed 's/,$//' > "$cand"
     fi
-    jq -r -s --arg t "$term" --arg mt "$media_filter" --argjson limit "$CATALOG_SEARCH_LIMIT" \
+    jq -r -s --arg t "$term" --arg ff "$_CAT_FOLD_FROM" --arg ft "$_CAT_FOLD_TO" --arg mt "$media_filter" --argjson limit "$CATALOG_SEARCH_LIMIT" \
           --argjson online "$online_json" --slurpfile drives "$CATALOG_DRIVES_DB" \
           --argjson minsz "$f_min_size" --argjson maxsz "$f_max_size" --argjson newer "$f_newer" --argjson older "$f_older" \
           --argjson mindur "$f_min_dur" --argjson maxdur "$f_max_dur" '
-        ($t | ascii_downcase) as $q
+        ($ff | explode) as $fa | ($ft | explode) as $fb
+        | def fold: ascii_downcase | explode
+            | map(. as $c | ($fa | index([$c])) as $i | if $i == null then $c else $fb[$i] end) | implode;
+        ($t | fold) as $q
         | now as $now
         | ($drives[0].drives | map({(.drive_id): .drive_label}) | add // {}) as $labels
         | [.[]
@@ -870,21 +964,27 @@ search_catalog() {
            | select($older == null or (.mtime // 0) <= ($now - $older * 86400))
            | select($mindur == null or ((.duration // -1) >= $mindur))
            | select($maxdur == null or (.duration != null and .duration <= $maxdur))
-           | select($q == "" or ((.relative_path | ascii_downcase) | contains($q))
+           | select($q == "" or ((.relative_path | fold) | contains($q))
                     or (($q | test("^[0-9a-f]{6,}$")) and ((.hash // "") | startswith($q)))
                     or ((.resolution // "") == $q) or ((.dimensions // "") == $q)
-                    or ((.camera // "" | ascii_downcase) | contains($q)))]
+                    or ((.camera // "" | fold) | contains($q))
+                    or ((.artist // "" | fold) | contains($q))
+                    or ((.album_artist // "" | fold) | contains($q))
+                    or ((.album // "" | fold) | contains($q))
+                    or ((.title // "" | fold) | contains($q)))]
         | sort_by(.relative_path | ascii_downcase) as $all
         | ("TOTAL\u001f" + ($all | length | tostring)),
           ($all[:$limit][] | [($labels[.drive_id] // "unknown"),
                               (if $online[.drive_id] then "online" else "offline" end),
                               .relative_path, (.file_size | tostring), .media_type, (.resolution // .dimensions // ""),
-                              (if .duration then (.duration | floor | tostring) else "" end)]
+                              (if .duration then (.duration | floor | tostring) else "" end),
+                              (. as $r | ([($r.artist // ""), ($r.title // "")] | map(select(. != "")) | join(" - "))
+                               + (if $r.album then " (" + $r.album + ")" else "" end))]
                             | join("\u001f"))' "$cand" > "$tmp" 2>/dev/null
     rm -f "$cand"
 
-    local total=0 label state rel size mtype res dur shown=0
-    while IFS="$_CAT_SEP" read -r label state rel size mtype res dur; do
+    local total=0 label state rel size mtype res dur tagtxt shown=0
+    while IFS="$_CAT_SEP" read -r label state rel size mtype res dur tagtxt; do
         if [[ "$label" == "TOTAL" ]]; then total="$state"; continue; fi
         shown=$(( shown + 1 ))
         local dot color
@@ -892,7 +992,7 @@ search_catalog() {
         else dot="${UI_DOT_OFF:-o}"; color="${UI_DIM:-$COLOR_RED}"; fi
         printf '  %s%s%s %s%s%s  %s\n' "$color" "$dot" "$COLOR_RESET" "${UI_ACCENT:-$COLOR_CYAN}" "$label" "$COLOR_RESET" "$rel"
         [[ -n "$dur" ]] && dur="$(printf '%d:%02d:%02d' $(( dur / 3600 )) $(( dur % 3600 / 60 )) $(( dur % 60 )))"
-        printf '      %s%s %s %s%s%s%s\n' "${UI_DIM:-}" "$mtype" "${UI_SEP:-·}" "$(format_bytes "$size")" "${res:+ ${UI_SEP:-·} $res}" "${dur:+ ${UI_SEP:-·} $dur}" "$COLOR_RESET"
+        printf '      %s%s %s %s%s%s%s\n' "${UI_DIM:-}" "$mtype" "${UI_SEP:-·}" "$(format_bytes "$size")" "${res:+ ${UI_SEP:-·} $res}" "${dur:+ ${UI_SEP:-·} $dur}${tagtxt:+ ${UI_SEP:-·} $tagtxt}" "$COLOR_RESET"
     done < "$tmp"
     rm -f "$tmp"
 

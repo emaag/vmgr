@@ -64,6 +64,9 @@ load_module "file-ops.sh"
 load_module "duplicates.sh"
 load_module "covers.sh"
 load_module "junk.sh"
+load_module "music.sh"
+load_module "plan.sh"
+load_module "auto.sh"
 load_module "organize.sh"
 load_module "subtitles.sh"
 load_module "catalog.sh"
@@ -166,6 +169,23 @@ ${COLOR_BOLD}COVER OPTIONS:${COLOR_RESET}
     --cover-position <pct>  Where in the video to take the frame, 1-99 (default 10)
     --cover-width <px>      Width of a created cover (default 640, 0 = original size)
 
+${COLOR_BOLD}MUSIC OPTIONS:${COLOR_RESET}
+    --music-pattern <p>     Where each file goes, with {albumartist} {artist} {album}
+                            {title} {track} {disc} {year} {genre}; "/" starts a folder
+                            (default "{albumartist}/{album}/{track} - {title}")
+    --music-dest <dir>      Build the organized library here (default: the scanned folder)
+    --apply                 Move the files (default is report only; honors --dry-run)
+
+${COLOR_BOLD}OFFLINE PLANS (for a drive that keeps dropping):${COLOR_RESET}
+    --no-hash               catalog: skip file hashes (much faster on a network drive; tags
+                            and plans do not need them, only duplicate detection does)
+    --probe-jobs <n>        catalog: read metadata of n files at once (default 8)
+    --tasks <list>          What auto does after cataloging (default music)
+    --wait <secs>           How long auto waits for the drive (default 0)
+    --attempts <n>          Resume tries after a drop within one run (default 3)
+    --plan-file <file>      Where a *-plan command writes its plan (default: a dated
+                            file in ~/.video-manager-logs/plans)
+
 ${COLOR_BOLD}ORGANIZE OPTIONS:${COLOR_RESET}
     --organize-target <dir> Set default target folder for organize
     --organize-search <dir> Set default search path for organize
@@ -177,6 +197,18 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
     duplicates <dir>        Find duplicate files
     junk <dir>              Report leftover files (.nfo, .url, Thumbs.db ...);
                             with --apply, move them to the trash
+    music <dir>             Organize audio files into Artist/Album folders from their
+                            tags (report only; --apply moves, Undo restores)
+    auto <dir>              Unattended pipeline for a drive that drops: resume pending
+                            plans, wait for the drive, catalog, plan and apply the
+                            --tasks (music,rename,flatten), catalog again. Exit 2 =
+                            drive offline or work left pending; run again (cron) to resume
+    music-plan <dir>        Plan the music reorganization from the catalog alone (the drive
+                            may be offline); writes a plan file
+    rename-plan <dir>       Plan the video rename (--pattern etc.) from the catalog
+    flatten-plan <dir>      Plan flattening of the videos below <dir> from the catalog
+    plan-apply <plan>       Carry out a plan once the drive is connected; run it again
+                            after a drop to resume (--dry-run previews)
     covers <dir>            Report folders missing a cover image (folder.jpg);
                             with --make-covers, create them
     similar <dir>           List files with the same studio, date and title once
@@ -472,6 +504,60 @@ parse_arguments() {
                 COVER_REQUIRE_VIDEOS=true
                 shift
                 ;;
+            --music-pattern)
+                shift
+                if [[ "${1:-}" == *"{"* ]]; then
+                    MUSIC_PATTERN="$1"
+                    shift
+                else
+                    log_error "--music-pattern needs a pattern such as '{artist}/{album}/{track} - {title}'"
+                    exit 1
+                fi
+                ;;
+            --probe-jobs)
+                shift
+                if [[ "${1:-}" =~ ^[1-9][0-9]*$ ]]; then CATALOG_PARALLEL="$1"; shift
+                else log_error "--probe-jobs needs a number"; exit 1; fi
+                ;;
+            --no-hash)
+                CATALOG_INCLUDE_HASH=false
+                shift
+                ;;
+            --tasks)
+                shift
+                if [[ "${1:-}" =~ ^[a-z,]+$ ]]; then AUTO_TASKS="$1"; shift
+                else log_error "--tasks needs a list such as music,rename,flatten"; exit 1; fi
+                ;;
+            --wait)
+                shift
+                if [[ "${1:-}" =~ ^[0-9]+$ ]]; then AUTO_WAIT="$1"; shift
+                else log_error "--wait needs a number of seconds"; exit 1; fi
+                ;;
+            --attempts)
+                shift
+                if [[ "${1:-}" =~ ^[1-9][0-9]*$ ]]; then AUTO_ATTEMPTS="$1"; shift
+                else log_error "--attempts needs a number"; exit 1; fi
+                ;;
+            --plan-file)
+                shift
+                if [[ -n "${1:-}" ]]; then
+                    PLAN_FILE="$1"
+                    shift
+                else
+                    log_error "--plan-file needs a file name"
+                    exit 1
+                fi
+                ;;
+            --music-dest)
+                shift
+                if [[ -n "${1:-}" ]]; then
+                    MUSIC_DEST="$1"
+                    shift
+                else
+                    log_error "--music-dest needs a folder"
+                    exit 1
+                fi
+                ;;
             --cover-case)
                 COVER_CASE_INSENSITIVE=false
                 shift
@@ -668,7 +754,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|junk|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -691,10 +777,10 @@ parse_arguments() {
     fi
 
     # Validate directory for commands that need it
-    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" ]]; then
+    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" ]]; then
         # The read-only reports default to the current folder; changing files
         # (junk --apply) always needs an explicit directory.
-        if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]]; }; then
+        if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "music" && "${JUNK_APPLY:-false}" != true ]]; }; then
             directory="."
             log_info "No directory given, using the current folder: $PWD"
         fi
@@ -708,6 +794,22 @@ parse_arguments() {
         directory=$(validate_directory "$directory")
         if [[ $? -ne 0 ]]; then
             exit 1
+        fi
+    fi
+
+    # Offline plans: the folder (or plan file) is checked by the command itself, because
+    # the drive may not be connected
+    if [[ "$command" == auto && -z "$directory" ]]; then
+        log_error "No directory specified: $(basename "$0") auto <directory>"
+        exit 1
+    fi
+    if [[ "$command" == music-plan || "$command" == rename-plan || "$command" == flatten-plan || "$command" == plan-apply ]]; then
+        if [[ -z "$directory" ]]; then
+            log_error "No ${command/-plan/ folder} specified: $(basename "$0") $command <$([[ "$command" == plan-apply ]] && echo plan-file || echo directory)>"
+            exit 1
+        fi
+        if [[ "$command" != plan-apply && -z "${PLAN_FILE:-}" ]]; then
+            PLAN_FILE="$HOME/.video-manager-logs/plans/${command%-plan}-$(date +%Y%m%d-%H%M%S).plan"
         fi
     fi
 
@@ -735,6 +837,38 @@ parse_arguments() {
         junk)
             start_operation "Clean Junk Files"
             clean_junk "$directory" "${JUNK_APPLY:-false}"
+            end_operation
+            ;;
+        auto)
+            start_operation "Auto: $(basename "$directory")"
+            auto_run "$directory"
+            auto_rc=$?
+            end_operation
+            exit $auto_rc
+            ;;
+        music-plan)
+            start_operation "Plan Music (from catalog)"
+            music_plan "$directory" "$PLAN_FILE"
+            end_operation
+            ;;
+        rename-plan)
+            start_operation "Plan Rename (from catalog)"
+            plan_video_rename "$directory" "$PLAN_FILE"
+            end_operation
+            ;;
+        flatten-plan)
+            start_operation "Plan Flatten (from catalog)"
+            plan_video_flatten "$directory" "$PLAN_FILE"
+            end_operation
+            ;;
+        plan-apply)
+            start_operation "Apply Plan"
+            plan_apply "$directory"
+            end_operation
+            ;;
+        music)
+            start_operation "Organize Music"
+            music_organize "$directory" "${JUNK_APPLY:-false}"
             end_operation
             ;;
         covers)

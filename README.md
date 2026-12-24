@@ -28,6 +28,7 @@ Or run it in place with `./video-manager-ultimate.sh`, which opens the interacti
 | Organize and flatten | Sort files into folders by name, or pull them up to one level |
 | Duplicates | Hash-based detection, on one drive or across many |
 | Catalog | Search your drives even when they are unplugged (needs `jq`) |
+| Music | Organize audio by tags, plan while a drive is offline, run unattended (needs ffprobe) |
 | Subtitles | Whisper-based, with GPU and parallel jobs |
 | Cleanup | Find junk files and missing cover art |
 

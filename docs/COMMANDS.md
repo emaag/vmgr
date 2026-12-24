@@ -100,6 +100,25 @@ hallucinated text over silence, and lines wrap at 42 characters (2 per cue). Oth
 ./video-manager-ultimate.sh --list-undo
 ```
 
+### Music and Offline Plans
+
+```bash
+vmgr catalog /mnt/nas/Music              # while the drive is connected: records tags
+vmgr catalog-search "nina simone"        # artist/album/title, works with the drive offline
+vmgr music ~/Music                       # report where each file would go (artist/album/track)
+vmgr music ~/Music --apply               # move them (Undo restores)
+
+# a drive that keeps dropping: plan from the catalog, apply when it is back
+vmgr music-plan /mnt/nas/Music --plan-file music.plan
+vmgr rename-plan /mnt/nas/Videos         # same for video rename / flatten-plan
+vmgr plan-apply music.plan               # run again after a drop to resume
+
+# or all of it, unattended (cron-friendly; exit 2 = drive offline / work pending)
+vmgr auto /mnt/nas/Music --tasks music,rename --wait 600
+```
+
+Options: `--music-pattern '{artist}/{year} - {album}/{track} - {title}'`, `--music-dest <dir>`, `--plan-file <file>`.
+
 ### Multi-Drive Catalog
 ```console
 # Scan a drive or folder into the catalog (incremental: unchanged files are not re-hashed)

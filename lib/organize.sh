@@ -163,6 +163,9 @@ undo_organize_operation() {
             if mv "$dest" "$source"; then
                 log_verbose "Restored: $(basename "$dest") → $source"
                 trash_prune_empty "$dest"
+                # folders the original move created (music/organize) are empty now: drop them
+                local _pd; _pd="$(dirname "$dest")"
+                while [[ "$_pd" != "/" && "$_pd" != "." ]] && rmdir -- "$_pd" 2>/dev/null; do _pd="$(dirname "$_pd")"; done
                 ((success_count++))
             else
                 log_error "Failed to restore: $(basename "$dest")"
