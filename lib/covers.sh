@@ -318,6 +318,8 @@ check_cover_art() {
     STATS[covers_checked]=$checked
     STATS[covers_missing]=${#missing[@]}
     STATS[covers_backless]=${#backless[@]}
+    STATS[covers_made]=0
+    STATS[covers_backs]=0
 
     echo ""
     if [[ "$COVER_SHOW_PRESENT" == true && ${#present[@]} -gt 0 ]]; then
