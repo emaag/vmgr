@@ -583,9 +583,12 @@ _generate_single_subtitle() {
     # terminal, stderr goes to a log and is shown as one live progress line;
     # otherwise it passes straight through.
     # Run in the background and wait, so Ctrl-C is handled straight away.
+    # stderr is always captured so a failure can report whisper's real error;
+    # only the live progress line depends on the terminal/parallel settings.
     local wlog="" live=false
-    if [[ "${SUBTITLE_LIVE_PROGRESS:-true}" == true && "${SUBTITLE_PARALLEL_JOBS:-1}" -le 1 && -t 2 ]]; then
-        wlog="$(mktemp 2>/dev/null)" && live=true || wlog=""
+    wlog="$(mktemp 2>/dev/null)" || wlog=""
+    if [[ -n "$wlog" && "${SUBTITLE_LIVE_PROGRESS:-true}" == true && "${SUBTITLE_PARALLEL_JOBS:-1}" -le 1 && -t 2 ]]; then
+        live=true
     fi
     trap _subtitle_on_interrupt INT TERM
     # A signal that arrived during the preparation above is only handled once that
@@ -624,11 +627,14 @@ _generate_single_subtitle() {
         done
     fi
     wait "$_SUBTITLE_WPID" || rc=$?
-    if [[ "$live" == true ]]; then
-        printf '\r\033[K' >&2
+    [[ "$live" == true ]] && printf '\r\033[K' >&2
+    local werr=""
+    if [[ -n "$wlog" ]]; then
         if [[ $rc -ne 0 && $rc -ne 124 && "$_SUBTITLE_INTERRUPTED" != true ]]; then
-            # Show why it failed, without tqdm frames or the harmless GPU-probe noise
-            tr '\r' '\n' < "$wlog" | grep -Ev '[0-9]+%\||onnxruntime|^[[:space:]]*$' | tail -n 15 >&2
+            # Keep why it failed, without tqdm frames or the harmless GPU-probe noise
+            werr="$(tr '\r' '\n' < "$wlog" | grep -Ev '[0-9]+%\||onnxruntime|^[[:space:]]*$' | tail -n 15)"
+            printf '%s\n' "$werr" >&2
+            log_message "ERROR" "whisper stderr for $filename: ${werr//$'\n'/ | }"
         fi
         rm -f "$wlog"
     fi
@@ -655,7 +661,7 @@ _generate_single_subtitle() {
         log_warning "Whisper failed for: $(basename "$video_file")"
         [[ -f "$expected_subtitle" ]] && rm -f "$expected_subtitle"
         STATS[subtitles_failed]=$(( STATS[subtitles_failed] + 1 ))
-        _subtitle_note_failure "$video_file" "whisper exited with code $rc"
+        _subtitle_note_failure "$video_file" "whisper exited with code $rc${werr:+: $(printf '%s' "$werr" | tail -n 1 | tr '\t\r' '  ' | cut -c1-200)}"
         return 1
     fi
 
