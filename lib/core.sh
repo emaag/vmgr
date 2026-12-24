@@ -202,6 +202,8 @@ COVER_MAKE=false               # Create the missing covers (needs ffmpeg)
 COVER_FRAME_PERCENT=10         # Where in the video to take the frame
 COVER_WIDTH=640                # Width of a created cover in pixels (0 = original)
 COVER_QUALITY=3                # ffmpeg JPEG quality, 2 (best) to 31
+COVER_FETCH=""                 # true: get covers from ThePornDB; empty: menu uses it if a token exists
+COVER_BACK_FILENAME="2.jpg"    # Name of a fetched back cover
 MUSIC_PATTERN="{albumartist}/{album}/{track} - {title}"  # Where `music` puts a file (/ starts a folder)
 MUSIC_DEST=""                  # Root of the organized library (default: the scanned folder)
 DUPLICATE_REPORT_GROUPS=200 # Groups the duplicate report prints (the summary always counts all)

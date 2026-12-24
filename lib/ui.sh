@@ -378,6 +378,11 @@ handle_music() {
     run_menu_loop show_music_menu _handle_music_choice false
 }
 
+# Fetch covers from the menu? Unset means yes when an API token is saved.
+_covers_menu_fetch() {
+    [[ "$COVER_FETCH" == true ]] || [[ -z "$COVER_FETCH" && -n "$(_cover_token)" ]]
+}
+
 show_covers_menu() {
     show_header
 
@@ -393,7 +398,10 @@ show_covers_menu() {
     ui_item 7 "Save missing list to file" "${COVER_REPORT_FILE:-off}"
     echo ""
     ui_section "Create covers"
-    ui_item 8 "Create the missing covers" "Frame from the first video (needs ffmpeg)"
+    local _fetching=false _how="Frame from the first video (needs ffmpeg)"
+    if _covers_menu_fetch; then _fetching=true; _how="ThePornDB, else a video frame"; fi
+    ui_item 8 "Create the missing covers" "$_how"
+    ui_item_toggle F "Get front and back from ThePornDB" "$_fetching"
     ui_item 9 "Frame position" "${COVER_FRAME_PERCENT:-10}% into the video"
     ui_item 0 "Cover width" "${COVER_WIDTH:-640} px"
     echo ""
@@ -1031,14 +1039,21 @@ _handle_covers_choice() {
                 COVER_SHOW_PRESENT="$_show"
                 echo ""
                 if ui_confirm "Create the missing covers now?"; then
+                    local _fetch="$COVER_FETCH"
+                    if _covers_menu_fetch; then COVER_FETCH=true; else COVER_FETCH=false; fi
                     COVER_MAKE=true
-                    check_cover_art "$TARGET_FOLDER" >/dev/null
+                    check_cover_art "$TARGET_FOLDER"
                     COVER_MAKE=false
+                    COVER_FETCH="$_fetch"
                     log_success "Done. Remove a cover you do not like and run again, or replace it by hand."
                 fi
                 end_operation
                 ui_pause
             fi
+            return 0
+            ;;
+        f|F)
+            if _covers_menu_fetch; then COVER_FETCH=false; else COVER_FETCH=true; fi
             return 0
             ;;
         9)
