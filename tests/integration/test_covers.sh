@@ -261,3 +261,14 @@ test_covers_fetch_refused_token_makes_nothing() {
     _fetch_teardown
 }
 
+
+test_covers_fetch_adds_a_missing_back_in_nested_folders() {
+    _fetch_setup
+    local d="$TEST_TMPDIR/lib/deeper/Some Title 10"
+    rmdir "$TEST_TMPDIR/lib/Some Title 10_720p"
+    mkdir -p "$d"; echo mine > "$d/folder.jpg"
+    _run_fetch >/dev/null
+    assert_equals "mine" "$(cat "$d/folder.jpg")" "covers fetch: existing front kept"
+    assert_contains "b0.jpg" "$(cat "$d/2.jpg" 2>/dev/null)" "covers fetch: back added beside an existing front"
+    _fetch_teardown
+}
