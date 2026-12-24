@@ -53,6 +53,7 @@ _vmgr_completion() {
         --apply
         --cover-name
         --make-covers
+        --fetch-covers
         --cover-position
         --cover-width
         --music-pattern
