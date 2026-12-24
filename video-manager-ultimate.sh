@@ -63,6 +63,7 @@ load_module "utils.sh"
 load_module "file-ops.sh"
 load_module "duplicates.sh"
 load_module "covers.sh"
+load_module "movies.sh"
 load_module "junk.sh"
 load_module "music.sh"
 load_module "plan.sh"
@@ -169,6 +170,8 @@ ${COLOR_BOLD}COVER OPTIONS:${COLOR_RESET}
     --fetch-covers          Like --make-covers, but first look each folder name up on
                             ThePornDB and save folder.jpg (front) and 2.jpg (back).
                             Needs a token in ~/.config/vmgr/tpdb_token
+    --choose                Ask which movie it is when a match is unclear (also for
+                            movie-info, movie-rename and new-movie)
     --cover-position <pct>  Where in the video to take the frame, 1-99 (default 10)
     --cover-width <px>      Width of a created cover (default 640, 0 = original size)
 
@@ -214,6 +217,15 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             after a drop to resume (--dry-run previews)
     covers <dir>            Report folders missing a cover image (folder.jpg);
                             with --make-covers, create them
+    new-movie <path>        Get a downloaded video or folder ready: its own folder, the
+                            right name, movie.nfo and covers (--subtitles adds
+                            subtitles; --dry-run previews; Undo puts names back)
+    movie-info <dir>        Save title, year, studio, cast ... from ThePornDB as
+                            movie.nfo, for Jellyfin and Kodi (honors --dry-run)
+    movie-rename <dir>      Rename movie folders to "Title (Year)" (preview only;
+                            --apply renames, Undo restores)
+    health <dir>            Report broken, cut-short, low-resolution and duplicate
+                            videos, and missing covers, details and subtitles
     similar <dir>           List files with the same studio, date and title once
                             names are standardized (report only)
     subtitles <dir>         Generate subtitles for videos
@@ -238,11 +250,16 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             Export every catalog record for spreadsheets or scripts
     reddit <subreddit> <dir> [max]  Download images from a subreddit
                             (a,b,c = several, one folder each under <dir>)
+    reddit-favorites [add|remove <names>]
+                            Show or change your favourite subreddits
+    reddit-update [dir] [max]  Get what is new in every favourite
+                            (default folder ~/Pictures/reddit)
     reddit-setup            Guided setup of Reddit API credentials (galleries, full speed)
 
 ${COLOR_BOLD}REDDIT OPTIONS:${COLOR_RESET}
     --sort <sort>           Listing sort: hot, new, top, rising, controversial (default: hot)
     --time <window>         Time window for top/controversial: hour, day, week, month, year, all
+    --again                 Also fetch files downloaded before and since deleted
 
 ${COLOR_BOLD}EXAMPLES:${COLOR_RESET}
     # Interactive menu
@@ -578,6 +595,35 @@ parse_arguments() {
                 COVER_MAKE=true
                 shift
                 ;;
+            --choose)
+                TPDB_CHOOSE=true
+                shift
+                ;;
+            --subtitles)
+                MOVIE_SUBTITLES=true
+                shift
+                ;;
+            --again)
+                REDDIT_AGAIN=true
+                shift
+                ;;
+            new-movie)
+                command="new-movie"
+                shift
+                if [[ -n "$1" && "$1" != -* ]]; then directory="$1"; shift; fi
+                ;;
+            reddit-favorites)
+                command="reddit-favorites"
+                shift
+                if [[ "$1" =~ ^(add|remove|list)$ ]]; then REDDIT_FAV_DO="$1"; shift; fi
+                while [[ -n "$1" && "$1" != -* ]]; do REDDIT_FAV_NAMES+=" $1"; shift; done
+                ;;
+            reddit-update)
+                command="reddit-update"
+                shift
+                if [[ -n "$1" && "$1" != -* && ! "$1" =~ ^[0-9]+$ ]]; then directory="$1"; shift; fi
+                if [[ "$1" =~ ^[0-9]+$ ]]; then REDDIT_MAX_IMAGES="$1"; shift; fi
+                ;;
             --cover-position)
                 shift
                 if [[ "${1:-}" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 99 )); then
@@ -762,7 +808,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -785,7 +831,7 @@ parse_arguments() {
     fi
 
     # Validate directory for commands that need it
-    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" ]]; then
+    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" && "$command" != "new-movie" && "$command" != "reddit-favorites" && "$command" != "reddit-update" ]]; then
         # The read-only reports default to the current folder; changing files
         # (junk --apply) always needs an explicit directory.
         if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "music" && "${JUNK_APPLY:-false}" != true ]]; }; then
@@ -884,6 +930,45 @@ parse_arguments() {
         covers)
             start_operation "Check Cover Art"
             check_cover_art "$directory"
+            end_operation
+            ;;
+        movie-info)
+            start_operation "Save Movie Details"
+            movie_details "$directory"
+            end_operation
+            ;;
+        movie-rename)
+            start_operation "Rename Movies"
+            movie_rename "$directory" "${JUNK_APPLY:-false}"
+            [[ "${JUNK_APPLY:-false}" == true ]] || DRY_RUN=true   # the summary says "to rename"
+            end_operation
+            ;;
+        new-movie)
+            if [[ -z "$directory" || ! -e "$directory" ]]; then
+                log_error "Usage: vmgr new-movie <video or folder> [--subtitles] [--choose]"
+                exit 1
+            fi
+            start_operation "New Movie"
+            movie_new "$directory"
+            end_operation
+            ;;
+        health)
+            start_operation "Library Health"
+            library_health "$directory"
+            end_operation
+            ;;
+        reddit-favorites)
+            if [[ "${REDDIT_FAV_DO:-list}" != list && -n "${REDDIT_FAV_NAMES:-}" ]]; then
+                reddit_favorites_edit "$REDDIT_FAV_DO" "$REDDIT_FAV_NAMES"
+            elif [[ -n "$(reddit_favorites_list)" ]]; then
+                reddit_favorites_list
+            else
+                log_info "No favourites yet. Add some with: vmgr reddit-favorites add EarthPorn,CityPorn"
+            fi
+            ;;
+        reddit-update)
+            start_operation "Reddit: Update Favourites"
+            reddit_update_favorites "$directory" "${REDDIT_MAX_IMAGES:-200}"
             end_operation
             ;;
         similar)

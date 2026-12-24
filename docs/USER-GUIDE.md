@@ -432,6 +432,24 @@ A plan is a plain text file (`source<TAB>destination`, relative to the roots in 
 
 The same actions are in the main menu under **M, Music & Offline Plans**.
 
+### 10. Movie Library
+
+Uses the same ThePornDB match as the covers (see `--fetch-covers`; it needs your own API token). A movie
+folder is one that holds a video and has no subfolder that holds one. Matching uses the folder name, then the
+name of its only video, and only an exact title counts. With `--choose`, or when you say yes in the menu, vmgr
+shows the possible movies when it is unclear.
+
+| Command | What it does |
+|---|---|
+| `new-movie <video or folder>` | Its own folder, the right name, `movie.nfo` and covers. `--subtitles` adds subtitles. Given a folder of downloads, it does every movie in it, but leaves loose videos it does not recognize where they are |
+| `movie-info <dir>` | Saves title, year, studio, directors, cast and tags as `movie.nfo`, for Jellyfin and Kodi. An existing one is kept |
+| `movie-rename <dir>` | Renames folders to `Title (Year)`, and the files named after them. Shows a preview; `--apply` renames |
+| `health <dir>` | Lists videos that cannot be read or are cut short, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
+
+Undo puts names and moved files back. Downloaded covers and `movie.nfo` files stay.
+
+---
+
 ## Interactive Menu Guide
 
 ### Main Menu
@@ -708,6 +726,10 @@ sound, up to about a minute; older posts often have none), Giphy and single-imag
 an original GIF or picture is gone, Reddit's saved version is used. Links to other sites, such as YouTube, are
 not downloaded; the summary counts them by site.
 
+**Favourites.** `vmgr reddit-favorites add EarthPorn,CityPorn` saves names, and `vmgr reddit-update` gets what is
+new in each, into one folder per subreddit under `~/Pictures/reddit`. vmgr remembers what it saved in each folder,
+so a file you delete is not downloaded again; `--again` fetches it anyway.
+
 **With or without API credentials**
 
 | | With credentials | Without credentials |
@@ -741,6 +763,7 @@ REDDIT_CLIENT_SECRET="your_client_secret"
 # REDDIT_RATE_LIMIT_DELAY=1   # seconds between downloads
 # REDDIT_MAX_RETRIES=3        # times to wait out an HTTP 429
 # REDDIT_MAX_WAIT=120         # longest single wait, in seconds
+# REDDIT_PARALLEL=3           # files to download at once
 EOF
 chmod 600 ~/.vmgr-reddit.conf
 ```

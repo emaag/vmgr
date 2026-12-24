@@ -102,3 +102,12 @@ test_junk_ignores_existing_trash() {
     assert_not_contains "old.nfo" "$out" "junk: files already in the trash are not listed"
     _teardown
 }
+
+test_junk_keeps_movie_details() {
+    _setup
+    printf '<?xml version="1.0"?>\n<movie>\n  <title>X</title>\n</movie>\n' > "$TEST_TMPDIR/Show/movie.nfo"
+    clean_junk "$TEST_TMPDIR" true >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/Show/movie.nfo" "junk: Jellyfin/Kodi details are kept"
+    assert_file_not_exists "$TEST_TMPDIR/Show/Torrent Downloaded.NFO" "junk: a torrent .nfo still goes"
+    _teardown
+}

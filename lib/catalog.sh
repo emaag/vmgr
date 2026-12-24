@@ -302,7 +302,7 @@ _catalog_hash_files() {
     if command -v sha256sum >/dev/null 2>&1 && printf x | sha256sum -z >/dev/null 2>&1; then
         # -z: NUL-terminated records and no escaping of unusual names
         while IFS= read -r -d '' line; do
-            h="${line%% *}"; f="${line#*  }"
+            h="${line%% *}"; f="${line#* }"; f="${f#?}"   # "  name", or " *name" on Windows
             CAT_HASHES["$f"]="$h"
             n=$(( n + 1 ))
             _catalog_tick "$n" "$total" "Hashing" "${f##*/}" "$start"
@@ -313,7 +313,7 @@ _catalog_hash_files() {
         # Newline-terminated; names that needed escaping (a leading backslash on
         # the hash) are skipped and hashed individually by the caller.
         while IFS= read -r line; do
-            h="${line%% *}"; f="${line#*  }"
+            h="${line%% *}"; f="${line#* }"; f="${f#?}"   # "  name", or " *name" on Windows
             [[ "$h" == \\* ]] && continue
             CAT_HASHES["$f"]="$h"
             n=$(( n + 1 ))

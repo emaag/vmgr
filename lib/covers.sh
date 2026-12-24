@@ -25,6 +25,7 @@
 #   COVER_BACK_FILENAME    Name of the saved back cover (default 2.jpg)
 #   COVER_TPDB_TOKEN_FILE  File holding the API token (TPDB_TOKEN overrides it)
 #   COVER_FETCH_DELAY      Seconds to wait between searches (default 1)
+#   TPDB_CHOOSE            Ask which movie it is when a match is unclear
 #
 # Dependencies: core.sh, logging.sh, utils.sh
 # Module: covers.sh
@@ -129,34 +130,207 @@ _cover_token() {
     printf '%s' "$t"
 }
 
-# Turn a folder name into search words: no [tags], (year) or quality markers
+# Turn a folder or file name into search words: no [tags] or (year), and nothing from
+# the first quality marker on (what follows is release noise)
 _cover_query() {
     local word out=""
     local -a words=()
     read -ra words <<< "$(printf '%s' "$1" | sed -E 's/\[[^]]*\]/ /g; s/\([^)]*\)/ /g; s/[._]+/ /g')"
     for word in "${words[@]}"; do
         case "${word,,}" in
-            360p|480p|540p|720p|1080p|2160p|4k|uhd|web-dl|webrip|bdrip|dvdrip|x264|x265|h264|h265|hevc|xxx) ;;
+            360p|480p|540p|720p|1080p|2160p|4k|uhd|web-dl|webrip|bdrip|dvdrip|x264|x265|h264|h265|hevc|xxx|x264-*|x265-*|h264-*|h265-*|hevc-*)
+                [[ -n "$out" ]] && break ;;
             *) out+="${out:+ }$word" ;;
         esac
     done
     printf '%s' "$out"
 }
 
-# Comparison form of a title: lower case, "&" as "and", letters and digits only
+# Comparison form of a title: lower case, "&" as "and", no leading zeros on numbers,
+# letters and digits only
 _cover_norm() {
     local t="${1,,}"
     t="${t//\&/and}"
+    while [[ "$t" =~ ^(|.*[^0-9])0+([0-9].*)$ ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
     printf '%s' "${t//[^[:alnum:]]/}"
 }
 
-# Search movies. Args: $1 query, $2 file for the reply. Prints the HTTP status.
-# The token goes to curl on stdin so it never shows in the process list.
+# Search movies, or read one by its id. Args: $1 query (or "id:<id>"), $2 file for the
+# reply. Prints the HTTP status. The token goes to curl on stdin so it never shows in
+# the process list.
 _cover_api_search() {
+    local -a what=(-G --data-urlencode "q=$1" --data-urlencode "per_page=25" "$COVER_TPDB_API/movies")
+    [[ "$1" == id:* ]] && what=("$COVER_TPDB_API/movies/${1#id:}")
     printf 'header = "Authorization: Bearer %s"\n' "$(_cover_token)" |
-        curl -sS -m 30 -K - -A vmgr -H 'Accept: application/json' -G \
-             --data-urlencode "q=$1" --data-urlencode "per_page=25" \
-             -o "$2" -w '%{http_code}' "$COVER_TPDB_API/movies" 2>/dev/null
+        curl -sS -m 30 -K - -A vmgr -H 'Accept: application/json' \
+             -o "$2" -w '%{http_code}' "${what[@]}" 2>/dev/null
+}
+
+# ── Matching a name to a ThePornDB movie ──────────────────────────────────────
+
+TPDB_HIT=""                      # the matched movie, one line of JSON
+TPDB_COUNT=0                     # how many titles matched
+TPDB_CHOOSE="${TPDB_CHOOSE:-false}"   # ask which movie it is when the match is unclear
+TPDB_ASKED=0                     # searches made, to space them out
+declare -gA TPDB_CACHE=()        # name -> movies found (a preview, then the real run)
+declare -gA TPDB_CHOSEN=()       # name -> the movie picked by hand ("-" for none)
+
+# The movie picker's screen. Reads TPDB_PICK (JSON lines) and TPDB_PICK_NAME.
+_tpdb_pick_menu() {
+    show_header
+    ui_title "WHICH MOVIE IS THIS?"
+    printf '  %s\n\n' "$TPDB_PICK_NAME"
+    local i title info
+    for i in "${!TPDB_PICK[@]}"; do
+        IFS=$'\x1f' read -r title info <<< "$(jq -r '
+            (.title // "?") + (if (.date // "" | test("^(19[89]|20|197[1-9])")) then " (" + .date[0:4] + ")" else "" end)
+            + "\u001f" + ([.site.name?, (if (.duration // 0) > 0 then "\(.duration / 60 | floor) min" else empty end),
+              ([.performers[0:2][]?.name] | join(", "))] | map(select(. != null and . != "")) | join(" · "))' <<< "${TPDB_PICK[$i]}")"
+        ui_item "$(( i + 1 ))" "$title" "${info%$'\r'}"
+    done
+    echo ""
+    ui_item S "None of these, skip it"
+    ui_item X "Stop asking, skip all unclear ones" "" back
+    ui_prompt
+}
+
+# Ask which of the movies in TPDB_PICK it is. Sets TPDB_HIT; returns 1 when none.
+_tpdb_pick() {
+    local choice
+    while true; do
+        ui_pick choice _tpdb_pick_menu || { TPDB_CHOOSE=false; return 1; }
+        case "$choice" in
+            s|S) return 1 ;;
+            x|X|ESC) TPDB_CHOOSE=false; return 1 ;;
+            [1-9]) if [[ -n "${TPDB_PICK[$(( choice - 1 ))]:-}" ]]; then TPDB_HIT="${TPDB_PICK[$(( choice - 1 ))]}"; return 0; fi ;;
+        esac
+    done
+}
+
+# Ask ThePornDB. Args: $1 query (or id:<id>), $2 name to show in messages. Sets
+# TPDB_ROWS, one movie per line. Returns 0, 3 (error) or 4 (stop asking).
+_tpdb_ask() {
+    local reply code
+    TPDB_ROWS=""
+    (( TPDB_ASKED++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
+    reply=$(mktemp) || return 3
+    code=$(_cover_api_search "$1" "$reply")
+    case "$code" in
+        200) ;;
+        401|403) rm -f "$reply"; log_error "ThePornDB refused the request (HTTP $code). Check the token in $(_cover_token_file)"; return 4 ;;
+        429) rm -f "$reply"; log_error "ThePornDB says too many requests. Try again later."; return 4 ;;
+        *) rm -f "$reply"; echo -e "  ${COLOR_RED}search failed${COLOR_RESET} (HTTP ${code:-none}): $2"; return 3 ;;
+    esac
+    if ! TPDB_ROWS=$(jq -c '.data | if type == "array" then .[] else . end' "$reply" 2>/dev/null); then
+        rm -f "$reply"
+        echo -e "  ${COLOR_RED}search failed${COLOR_RESET} (unreadable reply): $2"
+        return 3
+    fi
+    rm -f "$reply"
+}
+
+# Find the movie a name stands for. Only an exact title match counts, unless
+# TPDB_CHOOSE is on: then an unclear one is asked about.
+# Args: $1 name, $2 how to call it in messages, $3 "cover" to want one with a cover
+# Returns 0 (TPDB_HIT set), 1 no match, 2 several (TPDB_COUNT), 3 error, 4 stop asking.
+_tpdb_lookup() {
+    local name="$1" rel="$2" need="${3:-}" query want year="" rows rc row
+    TPDB_HIT=""; TPDB_COUNT=0
+    if [[ -n "${TPDB_CHOSEN[$name]:-}" ]]; then
+        [[ "${TPDB_CHOSEN[$name]}" == - ]] && return 1
+        TPDB_HIT="${TPDB_CHOSEN[$name]}"; return 0
+    fi
+    query="$(_cover_query "$name")"
+    [[ "$name" =~ \((19|20)[0-9][0-9]\) ]] && year="${BASH_REMATCH[0]//[()]/}"
+    # Some.Title.2025.1080p: a year at the end is the release year
+    if [[ -z "$year" && "$query" =~ ^(.+)\ ((19|20)[0-9][0-9])$ ]]; then
+        query="${BASH_REMATCH[1]}"; year="${BASH_REMATCH[2]}"
+        want="$(_cover_norm "$query $year")"
+    fi
+    [[ -z "$(_cover_norm "$query")" ]] && return 1
+    if [[ -n "${TPDB_CACHE[$name]+set}" ]]; then
+        rows="${TPDB_CACHE[$name]}"
+    else
+        _tpdb_ask "$query" "$rel"; rc=$?
+        (( rc != 0 )) && return $rc
+        rows="$TPDB_ROWS"
+        TPDB_CACHE["$name"]="$rows"
+    fi
+
+    local -a hits=() same_year=() other=()
+    local title date front with_year="${want:-}"
+    want="$(_cover_norm "$query")"
+    while IFS=$'\x1f' read -r title date front row; do
+        [[ -n "$row" ]] || continue
+        if [[ "$need" == cover && -z "$front" ]]; then continue; fi
+        title="$(_cover_norm "$title")"
+        if [[ "$title" == "$want" || ( -n "$with_year" && "$title" == "$with_year" ) ]]; then
+            hits+=("$row")
+            [[ -n "$year" && "$date" == "$year"* ]] && same_year+=("$row")
+        else
+            other+=("$row")
+        fi
+    done < <([[ -n "$rows" ]] && jq -r '[.title // "", .date // "", .background.full? // "", tojson] | join("\u001f")' <<< "$rows" | tr -d '\r')
+    (( ${#same_year[@]} > 0 )) && hits=("${same_year[@]}")
+    TPDB_COUNT=${#hits[@]}
+    if (( TPDB_COUNT == 1 )); then TPDB_HIT="${hits[0]}"; return 0; fi
+
+    if [[ "$TPDB_CHOOSE" == true ]] && (( TPDB_COUNT + ${#other[@]} > 0 )) && declare -F ui_pick >/dev/null; then
+        TPDB_PICK=("${hits[@]}" "${other[@]}")
+        TPDB_PICK=("${TPDB_PICK[@]:0:9}")
+        TPDB_PICK_NAME="$rel"
+        if _tpdb_pick; then TPDB_CHOSEN["$name"]="$TPDB_HIT"; return 0; fi
+        TPDB_CHOSEN["$name"]="-"
+        return 1
+    fi
+    (( TPDB_COUNT == 0 )) && return 1
+    return 2
+}
+
+# The id a details file (movie.nfo) saved by vmgr holds, or nothing
+_tpdb_saved_id() {
+    [[ -r "$1/movie.nfo" ]] || return 0
+    sed -nE 's#.*<uniqueid type="theporndb"[^>]*>([0-9a-fA-F-]{36})</uniqueid>.*#\1#p' "$1/movie.nfo" | head -n 1
+}
+
+# The video in a folder when there is exactly one, else nothing
+_only_video_in() {
+    local f found=""
+    for f in "$1"/*; do
+        [[ -f "$f" ]] && is_video_file "$f" || continue
+        [[ -n "$found" ]] && return 0
+        found="$f"
+    done
+    printf '%s' "$found"
+}
+
+# Find the movie in a folder: by its saved id, by the folder name, then by the name of
+# its only video. Args and result as _tpdb_lookup, with a folder instead of a name.
+_tpdb_lookup_dir() {
+    local dir="$1" rel="$2" need="${3:-}" id rc video stem
+    id="$(_tpdb_saved_id "$dir")"
+    if [[ -n "$id" ]]; then
+        if [[ -z "${TPDB_CHOSEN[$dir]:-}" ]]; then
+            _tpdb_ask "id:$id" "$rel"; rc=$?
+            (( rc == 4 )) && return 4
+            (( rc == 0 )) && [[ -n "$TPDB_ROWS" ]] && TPDB_CHOSEN["$dir"]="$TPDB_ROWS"
+        fi
+        if [[ -n "${TPDB_CHOSEN[$dir]:-}" ]]; then TPDB_HIT="${TPDB_CHOSEN[$dir]}"; return 0; fi
+    fi
+    video="$(_only_video_in "$dir")"; stem="${video##*/}"; stem="${stem%.*}"
+    if [[ -n "$stem" && "$(_cover_norm "$(_cover_query "$stem")")" != "$(_cover_norm "$(_cover_query "${dir##*/}")")" ]]; then
+        local ask="$TPDB_CHOOSE"
+        TPDB_CHOOSE=false; _tpdb_lookup "${dir##*/}" "$rel" "$need"; rc=$?
+        if (( rc == 1 )); then _tpdb_lookup "$stem" "$rel" "$need"; rc=$?; fi
+        TPDB_CHOOSE="$ask"
+        if (( rc == 0 || rc > 2 )) || [[ "$ask" != true ]]; then return $rc; fi
+    fi
+    _tpdb_lookup "${dir##*/}" "$rel" "$need"
+}
+
+# "Title" 2025, for messages. 1970-01-01 means the date is not known.
+_tpdb_label() {
+    jq -r '"\"" + (.title // "") + "\"" + (if (.date // "") == "1970-01-01" then "" else " " + (.date // "")[0:4] end)' <<< "$1" | tr -d '\r'
 }
 
 # Download one image to a new file. Args: $1 url, $2 target. JPEG only.
@@ -172,74 +346,50 @@ _cover_download() {
     return 1
 }
 
-# Look one folder up by name and save its covers. Only an exact title match
-# counts. With $2 = back the front already exists and only the back is saved.
+# Look one folder up by name and save its covers. With $2 = back the front already
+# exists and only the back is saved.
 # Returns: 0 saved/would save, 1 no match (a frame may be used instead),
 # 2 several matches, 3 download or search error, 4 stop asking (token or limit).
 _cover_fetch_one() {
-    local only="${2:-}"
-    local dir="$1" rel="${1#"$COVER_ROOT"/}"
+    local dir="$1" only="${2:-}" rel="${1#"$COVER_ROOT"/}" rc
     [[ "$rel" == "$1" ]] && rel="$1"
-    local name="${dir##*/}" query want year="" reply code
-    query="$(_cover_query "$name")"
-    want="$(_cover_norm "$query")"
-    [[ "$name" =~ \((19|20)[0-9][0-9]\) ]] && year="${BASH_REMATCH[0]//[()]/}"
-    [[ -z "$want" ]] && return 1
-
-    reply=$(mktemp) || return 3
-    code=$(_cover_api_search "$query" "$reply")
-    case "$code" in
-        200) ;;
-        401|403) rm -f "$reply"; log_error "ThePornDB refused the request (HTTP $code). Check the token in $(_cover_token_file)"; return 4 ;;
-        429) rm -f "$reply"; log_error "ThePornDB says too many requests. Try again later."; return 4 ;;
-        *) rm -f "$reply"; echo -e "  ${COLOR_RED}search failed${COLOR_RESET} (HTTP ${code:-none}): $rel"; return 3 ;;
-    esac
-
-    local rows title date front back
-    if ! rows=$(jq -r '.data[] | [.title // "", .date // "", .background.full? // "", .background_back.full? // ""] | join("\u001f")' "$reply" 2>/dev/null); then
-        rm -f "$reply"
-        echo -e "  ${COLOR_RED}search failed${COLOR_RESET} (unreadable reply): $rel"
-        return 3
+    _tpdb_lookup_dir "$dir" "$rel" cover; rc=$?
+    if (( rc == 2 )); then
+        echo -e "  ${COLOR_YELLOW}${TPDB_COUNT} titles match, skipped${COLOR_RESET} (add the year, like \"(2019)\", to the folder name, or use --choose): $rel"
     fi
-    rm -f "$reply"
+    (( rc != 0 )) && return $rc
+    _cover_save_hit "$dir" "$rel" "$TPDB_HIT" "$only"
+}
 
-    local -a hits=() same_year=()
-    while IFS=$'\x1f' read -r title date front back; do
-        back="${back%$'\r'}"
-        [[ -n "$front" && "$(_cover_norm "$title")" == "$want" ]] || continue
-        hits+=("$title"$'\x1f'"$date"$'\x1f'"$front"$'\x1f'"$back")
-        [[ -n "$year" && "$date" == "$year"* ]] && same_year+=("${hits[-1]}")
-    done <<< "$rows"
-    (( ${#same_year[@]} > 0 )) && hits=("${same_year[@]}")
-
-    (( ${#hits[@]} == 0 )) && return 1
-    if (( ${#hits[@]} > 1 )); then
-        echo -e "  ${COLOR_YELLOW}${#hits[@]} titles match, skipped${COLOR_RESET} (add the year, like \"(2019)\", to the folder name): $rel"
-        return 2
-    fi
-
-    IFS=$'\x1f' read -r title date front back <<< "${hits[0]}"
+# Save the covers of a matched movie. Args: folder, its name in messages, the movie
+# (JSON), "back" for only the back cover. Returns 0, 1 (it has none) or 3 (failed).
+_cover_save_hit() {
+    local dir="$1" rel="$2" hit="$3" only="${4:-}" front back label
+    front="$(jq -r '.background.full? // ""' <<< "$hit" | tr -d '\r')"
+    back="$(jq -r '.background_back.full? // ""' <<< "$hit" | tr -d '\r')"
+    label="$(_tpdb_label "$hit")"
     local target_name="${COVER_FILENAMES%%,*}" back_name="${COVER_BACK_FILENAME:-2.jpg}"
     target_name="${target_name// /}"
     if [[ "$only" == back ]]; then
         [[ -z "$back" ]] && return 1
         if [[ "$DRY_RUN" == true ]]; then
-            echo -e "  ${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would save $back_name from \"$title\" ${date:0:4}: $rel"
+            echo -e "  ${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would save $back_name from $label: $rel"
         elif _cover_download "$back" "$dir/$back_name"; then
-            echo -e "  ${COLOR_GREEN}saved${COLOR_RESET} $back_name from \"$title\" ${date:0:4}: $rel"
+            echo -e "  ${COLOR_GREEN}saved${COLOR_RESET} $back_name from $label: $rel"
         else
             echo -e "  ${COLOR_RED}failed${COLOR_RESET} to download the back cover: $rel"
             return 3
         fi
         return 0
     fi
+    [[ -z "$front" ]] && return 1
     local both="$target_name"
     if [[ -z "$back" ]]; then both+=" (no back cover listed)"
     elif [[ -e "$dir/$back_name" ]]; then back=""; both+=" (kept the existing $back_name)"
     else both+=" and $back_name"; fi
 
     if [[ "$DRY_RUN" == true ]]; then
-        echo -e "  ${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would save $both from \"$title\" ${date:0:4}: $rel"
+        echo -e "  ${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would save $both from $label: $rel"
         return 0
     fi
     if ! _cover_download "$front" "$dir/$target_name"; then
@@ -249,7 +399,7 @@ _cover_fetch_one() {
     if [[ -n "$back" ]] && ! _cover_download "$back" "$dir/$back_name"; then
         both="$target_name (the back cover failed to download)"
     fi
-    echo -e "  ${COLOR_GREEN}saved${COLOR_RESET} $both from \"$title\" ${date:0:4}: $rel"
+    echo -e "  ${COLOR_GREEN}saved${COLOR_RESET} $both from $label: $rel"
     return 0
 }
 
@@ -364,10 +514,9 @@ check_cover_art() {
         else
             echo -e "${COLOR_BOLD}${COLOR_CYAN}Creating covers:${COLOR_RESET}"
             COVER_ROOT="$directory"
-            local d made=0 nosrc=0 failed=0 unclear=0 asked=0 rc extra="" stop=false
+            local d made=0 nosrc=0 failed=0 unclear=0 rc extra="" stop=false
             for d in "${missing[@]}"; do
                 if [[ "$fetch" == true ]]; then
-                    (( asked++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
                     _cover_fetch_one "$d"; rc=$?
                     case $rc in
                         0) ((made++)); continue ;;
@@ -387,7 +536,6 @@ check_cover_art() {
             local backs=0
             for d in "${backless[@]}"; do
                 [[ "$stop" == true ]] && break      # refused or rate limited above
-                (( asked++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
                 _cover_fetch_one "$d" back; rc=$?
                 case $rc in
                     0) ((backs++)) ;;

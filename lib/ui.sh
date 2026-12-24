@@ -66,7 +66,8 @@ show_main_menu() {
     ui_item 6 "Settings"             "Options and preferences"
     ui_item 7 "Reddit Downloader"    "Images from a subreddit"
     ui_item 8 "Cover Art Check"      "Find folders missing folder.jpg"
-    ui_item 9 "Junk Cleanup"         ".nfo, .url and other leftovers"
+    ui_item 9 "Junk Cleanup"         ".nfo, .url, leftovers"
+    ui_item L "Movie Library"        "Names, details, health"
     ui_item M "Music & Offline Plans" "Organize by tags, plan for a dropping drive"
     echo ""
     ui_item Q "Quit" "" back
@@ -1002,6 +1003,112 @@ handle_junk() {
     run_menu_loop show_junk_menu _handle_junk_choice false
 }
 
+# Ask once whether unclear matches should be shown for a choice (sets TPDB_CHOOSE)
+_movie_offer_choose() {
+    if ui_confirm "Let you choose when it is not clear which movie it is?"; then TPDB_CHOOSE=true; else TPDB_CHOOSE=false; fi
+}
+
+show_movies_menu() {
+    show_header
+
+    ui_title "MOVIE LIBRARY"
+    ui_item 1 "Get new movies ready" "Name, details, covers"
+    ui_item 2 "Save movie details" "For Jellyfin and Kodi"
+    ui_item 3 "Rename movie folders" "Preview first"
+    ui_item 4 "Library health" "Broken, missing, copies"
+    echo ""
+    ui_section "Settings"
+    ui_item 5 "Folder names" "${MOVIE_NAME_PATTERN}"
+    ui_item_toggle 6 "Subtitles for new movies" "${MOVIE_SUBTITLES:-false}"
+    ui_item 7 "Low resolution is below" "${HEALTH_MIN_HEIGHT}p"
+    echo ""
+    ui_item B "Back to Main Menu" "" back
+    ui_prompt
+}
+
+_handle_movies_choice() {
+    local choice="$1" TPDB_CHOOSE=false
+    case "$choice" in
+        1)
+            get_directory_input || return 0
+            _movie_offer_choose
+            # a preview first; choices made in it are remembered for the real run
+            local _dry="$DRY_RUN"
+            DRY_RUN=true
+            start_operation "New Movies"
+            movie_new "$TARGET_FOLDER"
+            DRY_RUN="$_dry"
+            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] + STATS[movies_info] + STATS[covers_made] + STATS[movies_nomatch] > 0 )) &&
+               ui_confirm "Do this now?"; then
+                reset_statistics
+                movie_new "$TARGET_FOLDER"
+            else
+                DRY_RUN=true
+            fi
+            end_operation
+            DRY_RUN="$_dry"
+            ui_pause
+            return 0
+            ;;
+        2)
+            get_directory_input || return 0
+            _movie_offer_choose
+            start_operation "Save Movie Details"
+            movie_details "$TARGET_FOLDER"
+            end_operation
+            ui_pause
+            return 0
+            ;;
+        3)
+            get_directory_input || return 0
+            _movie_offer_choose
+            local _dry="$DRY_RUN"
+            start_operation "Rename Movies"
+            movie_rename "$TARGET_FOLDER" false
+            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] > 0 )) && ui_confirm "Rename these ${STATS[movies_renamed]} now?"; then
+                reset_statistics
+                movie_rename "$TARGET_FOLDER" true
+            else
+                DRY_RUN=true    # the summary says "to rename"
+            fi
+            end_operation
+            DRY_RUN="$_dry"
+            ui_pause
+            return 0
+            ;;
+        4)
+            get_directory_input || return 0
+            start_operation "Library Health"
+            library_health "$TARGET_FOLDER"
+            end_operation
+            ui_pause
+            return 0
+            ;;
+        5)
+            echo ""
+            local pattern
+            ui_ask pattern "Folder names, with {title} {year} {studio} (now: ${MOVIE_NAME_PATTERN})"
+            if [[ "$pattern" == *"{title}"* && "$pattern" != */* ]]; then MOVIE_NAME_PATTERN="$pattern"
+            elif [[ -n "$pattern" ]]; then log_error "It needs {title}, and no /"; ui_pause; fi
+            return 0
+            ;;
+        6) toggle_flag MOVIE_SUBTITLES; return 0 ;;
+        7)
+            echo ""
+            local height
+            ui_ask height "Lowest height that is fine, such as 720 or 1080 (now: ${HEALTH_MIN_HEIGHT})"
+            [[ "$height" =~ ^[1-9][0-9]{2,3}$ ]] && HEALTH_MIN_HEIGHT="$height"
+            return 0
+            ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+handle_movies() {
+    run_menu_loop show_movies_menu _handle_movies_choice
+}
+
 # After a check that found something missing: offer to create it, from ThePornDB or
 # from a video frame, whichever the menu is set to.
 _covers_offer_create() {
@@ -1010,6 +1117,8 @@ _covers_offer_create() {
     if _covers_menu_fetch; then COVER_FETCH=true; from="ThePornDB, else a video frame"; else COVER_FETCH=false; fi
     echo ""
     if ui_confirm "Create the missing covers now (from $from)?"; then
+        local TPDB_CHOOSE=false
+        [[ "$COVER_FETCH" == true ]] && _movie_offer_choose
         COVER_MAKE=true COVER_SHOW_PRESENT=false
         check_cover_art "$TARGET_FOLDER"
         COVER_MAKE=false
@@ -2030,6 +2139,10 @@ _handle_main_menu_choice() {
             handle_junk
             return 0
             ;;
+        l|L)
+            handle_movies
+            return 0
+            ;;
         m|M)
             handle_music
             return 0
@@ -2059,8 +2172,58 @@ show_reddit_menu() {
     fi
     ui_item 3 "Download Several Subreddits" "One folder each, one results list"
     echo ""
+    ui_section "Favourites"
+    ui_item 4 "Update favourites" "Only what is new, $(reddit_favorites_list | wc -l | tr -d ' ') saved"
+    ui_item 5 "Add favourites"
+    ui_item 6 "Remove favourites"
+    echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
+}
+
+_reddit_sort_menu() {
+    show_header
+    ui_title "WHICH POSTS?"
+    ui_item 1 "Hot" "What is popular now"
+    ui_item 2 "New" "Newest first"
+    ui_item 3 "Top" "Best of a period you choose"
+    ui_item 4 "Rising"
+    ui_item 5 "Controversial" "Of a period you choose"
+    echo ""
+    ui_item B "Back" "" back
+    ui_prompt
+}
+
+_reddit_time_menu() {
+    show_header
+    ui_title "FROM WHICH PERIOD?"
+    ui_item 1 "Past hour"
+    ui_item 2 "Today"
+    ui_item 3 "This week"
+    ui_item 4 "This month"
+    ui_item 5 "This year"
+    ui_item 6 "All time"
+    echo ""
+    ui_item B "Back" "" back
+    ui_prompt
+}
+
+# Ask for the sort order and, where it matters, the period. Sets pick_sort and
+# pick_time. Returns 1 when the user goes back.
+_reddit_pick_sort() {
+    local c
+    pick_sort=hot; pick_time=""
+    ui_pick c _reddit_sort_menu || return 1
+    case "$c" in
+        2) pick_sort=new ;; 3) pick_sort=top ;; 4) pick_sort=rising ;; 5) pick_sort=controversial ;;
+        b|B|ESC) return 1 ;;
+    esac
+    [[ "$pick_sort" == top || "$pick_sort" == controversial ]] || return 0
+    ui_pick c _reddit_time_menu || return 1
+    case "$c" in
+        1) pick_time=hour ;; 2) pick_time=day ;; 3) pick_time=week ;; 4) pick_time=month ;; 5) pick_time=year ;;
+        b|B|ESC) return 1 ;; *) pick_time=all ;;
+    esac
 }
 
 _handle_reddit_choice() {
@@ -2094,6 +2257,10 @@ _handle_reddit_choice() {
                 return 0
             fi
 
+            local pick_sort pick_time
+            _reddit_pick_sort || return 0
+            show_screen "r/${subreddit}, ${pick_sort}${pick_time:+ ($pick_time)}"
+
             local default_dir="$HOME/Pictures/reddit/${subreddit}"
             ui_ask output_dir "Output directory [${default_dir}]"
             [[ -z "$output_dir" ]] && output_dir="$default_dir"
@@ -2104,7 +2271,7 @@ _handle_reddit_choice() {
 
             echo ""
             start_operation "Reddit Download: r/${subreddit}"
-            download_subreddit_images "$subreddit" "$output_dir" "$max_images"
+            download_subreddit_images "$subreddit" "$output_dir" "$max_images" "$pick_sort" "$pick_time"
             end_operation
             ui_pause
             return 0
@@ -2117,7 +2284,9 @@ _handle_reddit_choice() {
                 ui_pause
                 return 0
             fi
-            local base_dir
+            local base_dir pick_sort pick_time
+            _reddit_pick_sort || return 0
+            show_screen "Download Several Subreddits, ${pick_sort}${pick_time:+ ($pick_time)}"
             ui_ask base_dir "Folder to put them in [$HOME/Pictures/reddit]"
             [[ -z "$base_dir" ]] && base_dir="$HOME/Pictures/reddit"
             base_dir="${base_dir/#\~/$HOME}"
@@ -2125,9 +2294,33 @@ _handle_reddit_choice() {
             [[ -z "$max_images" || ! "$max_images" =~ ^[0-9]+$ ]] && max_images=200
             echo ""
             start_operation "Reddit Download: several subreddits"
-            download_subreddits_batch "$base_dir" "$max_images" "$subreddits"
+            download_subreddits_batch "$base_dir" "$max_images" "$subreddits" "$pick_sort" "$pick_time"
             end_operation
             ui_pause
+            return 0
+            ;;
+        4)
+            show_screen "Update Favourites"
+            local base_dir
+            if [[ -n "$(reddit_favorites_list)" ]]; then
+                ui_ask base_dir "Folder they are in [$HOME/Pictures/reddit]"
+                [[ -z "$base_dir" ]] && base_dir="$HOME/Pictures/reddit"
+                base_dir="${base_dir/#\~/$HOME}"
+            fi
+            start_operation "Reddit: Update Favourites"
+            reddit_update_favorites "$base_dir"
+            end_operation
+            ui_pause
+            return 0
+            ;;
+        5|6)
+            local how=add names
+            [[ "$choice" == 6 ]] && how=remove
+            show_screen "Favourite Subreddits"
+            reddit_favorites_list | sed 's/^/  /'
+            echo ""
+            ui_ask names "Subreddits to $how, separated by commas or spaces"
+            [[ -n "$names" ]] && { reddit_favorites_edit "$how" "$names"; ui_pause; }
             return 0
             ;;
         b|B) return 1 ;;

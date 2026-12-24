@@ -182,6 +182,7 @@ test_covers_make_unreadable_video_without_thumbnail_fails_cleanly() {
 # ── Fetching from ThePornDB (curl is replaced; nothing goes over the network) ──
 
 _fetch_setup() {
+    TPDB_CACHE=(); TPDB_CHOSEN=(); TPDB_ASKED=0; TPDB_CHOOSE=false
     TEST_TMPDIR="$(mktemp -d)"
     LOG_DIR="$TEST_TMPDIR/logs"
     COVER_FILENAMES="folder.jpg"; COVER_CASE_INSENSITIVE=true; COVER_LEAF_ONLY=true

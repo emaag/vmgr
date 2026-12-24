@@ -140,7 +140,7 @@ undo_organize_operation() {
         fi
 
         # Check if destination still exists
-        if [[ ! -f "$dest" ]]; then
+        if [[ ! -e "$dest" ]]; then
             log_verbose "Skipping (file no longer exists): $(basename "$dest")"
             ((error_count++))
             # neither folder there means the drive is away, not that the file is gone
@@ -154,7 +154,7 @@ undo_organize_operation() {
             mkdir -p "$source_dir"
         fi
 
-        if [[ -f "$source" ]]; then
+        if [[ -e "$source" && ! "$source" -ef "$dest" ]]; then
             log_warning "Source already exists: $(basename "$source")"
             ((error_count++))
             remaining+=("$entry")
@@ -166,7 +166,7 @@ undo_organize_operation() {
             echo -e "\n${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would restore: $(basename "$dest") → $source"
             ((success_count++))
         else
-            if mv "$dest" "$source"; then
+            if move_exact "$dest" "$source"; then
                 log_verbose "Restored: $(basename "$dest") → $source"
                 trash_prune_empty "$dest"
                 # folders the original move created (music/organize) are empty now: drop them

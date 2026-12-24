@@ -191,6 +191,12 @@ _print_summary_card() {
     [[ ${STATS[files_skipped]:-0}         -gt 0 ]] && rows+=("Files skipped" "${STATS[files_skipped]}")
     local made="created" added="added"
     [[ "${DRY_RUN:-false}" == true ]] && { made="to create"; added="to add"; }
+    [[ ${STATS[movies_checked]:-0}        -gt 0 ]] && rows+=("Movies checked" "${STATS[movies_checked]}")
+    [[ ${STATS[movies_info]:-0}           -gt 0 ]] && rows+=("Details $([[ $made == created ]] && echo saved || echo "to save")" "${STATS[movies_info]}")
+    [[ ${STATS[movies_renamed]:-0}        -gt 0 ]] && rows+=("Movies $([[ $made == created ]] && echo renamed || echo "to rename")" "${STATS[movies_renamed]}")
+    [[ ${STATS[movies_nomatch]:-0}        -gt 0 ]] && rows+=("No match found" "${STATS[movies_nomatch]}")
+    [[ ${STATS[movies_unclear]:-0}        -gt 0 ]] && rows+=("Unclear matches" "${STATS[movies_unclear]}")
+    [[ ${STATS[movies_problems]:-0}       -gt 0 ]] && rows+=("Things to look at" "${STATS[movies_problems]}")
     [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("Folders checked" "${STATS[covers_checked]}")
     [[ ${STATS[covers_made]:-0}           -gt 0 ]] && rows+=("Covers $made" "${STATS[covers_made]}")
     [[ ${STATS[covers_backs]:-0}          -gt 0 ]] && rows+=("Back covers $added" "${STATS[covers_backs]}")
