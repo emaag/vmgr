@@ -74,6 +74,23 @@ else
     readonly SYMBOL_VIDEO="🎬"
 fi
 
+# Names are cut by characters, which needs a UTF-8 locale. Cron and Git Bash start with
+# none, and "é" would be split in two.
+_vmgr_utf8() { local c=$'\xc3\xa9'; (( ${#c} == 1 )); }
+if ! _vmgr_utf8; then
+    _vmgr_lc_all="${LC_ALL-}"; _vmgr_lc_ctype="${LC_CTYPE-}"
+    unset LC_ALL
+    for _vmgr_loc in C.UTF-8 en_US.UTF-8 C.utf8; do
+        { export LC_CTYPE="$_vmgr_loc"; } 2>/dev/null
+        _vmgr_utf8 && break
+    done
+    if ! _vmgr_utf8; then
+        if [[ -n "$_vmgr_lc_ctype" ]]; then LC_CTYPE="$_vmgr_lc_ctype"; else unset LC_CTYPE; fi
+        [[ -n "$_vmgr_lc_all" ]] && export LC_ALL="$_vmgr_lc_all"
+    fi
+    unset _vmgr_lc_all _vmgr_lc_ctype _vmgr_loc
+fi
+
 # Configuration
 DEFAULT_VIDEO_EXTENSIONS=("mp4" "mkv" "avi" "mov" "wmv" "flv" "webm" "m4v" "mpg" "mpeg" "3gp")
 DEFAULT_IMAGE_EXTENSIONS=("jpg" "jpeg" "png" "gif" "bmp" "webp" "tiff" "tif" "svg" "ico" "heic" "heif")
@@ -204,6 +221,8 @@ COVER_WIDTH=640                # Width of a created cover in pixels (0 = origina
 COVER_QUALITY=3                # ffmpeg JPEG quality, 2 (best) to 31
 COVER_FETCH=""                 # true: get covers from ThePornDB; empty: menu uses it if a token exists
 COVER_BACK_FILENAME="2.jpg"    # Name of a fetched back cover
+MOVIE_NAME_PATTERN="{title} ({year})"  # Folder name `movie-rename` gives; also {studio}
+HEALTH_MIN_HEIGHT=720          # Videos below this height (and its 16:9 width) count as low resolution
 MUSIC_PATTERN="{albumartist}/{album}/{track} - {title}"  # Where `music` puts a file (/ starts a folder)
 MUSIC_DEST=""                  # Root of the organized library (default: the scanned folder)
 DUPLICATE_REPORT_GROUPS=200 # Groups the duplicate report prints (the summary always counts all)
@@ -236,6 +255,12 @@ STATS[covers_missing]=0
 STATS[covers_backless]=0
 STATS[covers_made]=0
 STATS[covers_backs]=0
+STATS[movies_checked]=0
+STATS[movies_info]=0
+STATS[movies_renamed]=0
+STATS[movies_nomatch]=0
+STATS[movies_unclear]=0
+STATS[movies_problems]=0
 STATS[errors]=0
 STATS[duplicates_found]=0
 STATS[space_saved]=0
@@ -415,6 +440,20 @@ trash_file() {
     TRASH_LAST_DEST="$dest"
 }
 
+# move_exact FROM TO: rename a file or folder; TO must be free. A change of upper/lower
+# case only goes through a temporary name, which Windows drives need.
+move_exact() {
+    local from="$1" to="$2" tmp
+    [[ "$from" == "$to" ]] && return 0
+    if [[ -e "$to" ]]; then
+        [[ "$from" -ef "$to" ]] || return 1
+        tmp="$to.vmgr-$$"
+        mv -- "$from" "$tmp" && mv -- "$tmp" "$to"
+        return
+    fi
+    mv -- "$from" "$to"
+}
+
 # Remove now-empty folders left in a trash after files were restored from it.
 # Args: the path a file was restored from.
 trash_prune_empty() {
@@ -547,6 +586,12 @@ reset_statistics() {
     STATS[covers_backless]=0
     STATS[covers_made]=0
     STATS[covers_backs]=0
+    STATS[movies_checked]=0
+    STATS[movies_info]=0
+    STATS[movies_renamed]=0
+    STATS[movies_nomatch]=0
+    STATS[movies_unclear]=0
+    STATS[movies_problems]=0
     STATS[errors]=0
     STATS[duplicates_found]=0
     STATS[space_saved]=0

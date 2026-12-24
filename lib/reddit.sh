@@ -36,6 +36,18 @@ REDDIT_RATE_LIMIT_DELAY="${REDDIT_RATE_LIMIT_DELAY:-1}"
 REDDIT_MAX_RETRIES="${REDDIT_MAX_RETRIES:-3}"
 REDDIT_MAX_WAIT="${REDDIT_MAX_WAIT:-120}"
 
+# How many files to download at once. Set in ~/.vmgr-reddit.conf to override.
+REDDIT_PARALLEL="${REDDIT_PARALLEL:-3}"
+
+# Files already downloaded, one "folder<TAB>address" per line, so one you deleted is not
+# fetched again. REDDIT_AGAIN=true (--again) ignores it.
+REDDIT_HISTORY_FILE="${REDDIT_HISTORY_FILE:-$HOME/.vmgr-reddit-history}"
+REDDIT_AGAIN="${REDDIT_AGAIN:-false}"
+# Favourite subreddits, one name per line
+REDDIT_FAVORITES_FILE="${REDDIT_FAVORITES_FILE:-$HOME/.vmgr-reddit-favorites}"
+# true: stop at the first page that holds nothing new (reddit-update)
+REDDIT_STOP_AT_KNOWN="${REDDIT_STOP_AT_KNOWN:-false}"
+
 # Set by _reddit_request / _reddit_fetch_listing (not usable from subshells)
 REDDIT_RESPONSE=""
 REDDIT_HTTP_STATUS=""
@@ -737,7 +749,17 @@ download_subreddit_images() {
     local skipped=0
     local failed=0
     local galleries=0
-    local after="" others="" sites=""
+    local after="" others="" sites="" before_all=0
+
+    # what an earlier run saved in this folder; a folder that is gone starts afresh
+    local history_dir="$output_dir" line
+    [[ -d "$output_dir" ]] && history_dir="$(cd "$output_dir" && pwd)"
+    [[ "$history_dir" == /* ]] || history_dir="$PWD/$history_dir"
+    local -A had=()
+    if [[ "$REDDIT_AGAIN" != true && -d "$output_dir" && -r "$REDDIT_HISTORY_FILE" ]]; then
+        while IFS= read -r line; do had["$line"]=1; done \
+            < <(VMGR_DIR="$history_dir" awk -F'\t' '$1 == ENVIRON["VMGR_DIR"] && $2 != "" { print $2 }' "$REDDIT_HISTORY_FILE")
+    fi
 
     while [[ $downloaded -lt $max_images ]]; do
         if ! _reddit_fetch_listing "$subreddit" "$after" "$sort" "$time_window"; then
@@ -768,35 +790,59 @@ download_subreddit_images() {
             break
         fi
 
-        for item in "${items[@]}"; do
-            [[ $downloaded -ge $max_images ]] && break
-
+        # Download in small groups at once. "keys" holds each item's address (for the
+        # history) and "saves" the file name it will use: no two of a group may share one.
+        local keys=() saves=() known=0 i=0 pids=() group=() g rc busy limit
+        mapfile -t keys < <(printf '%s\n' "${items[@]}" | jq -r '.url' 2>/dev/null | tr -d '\r')
+        mapfile -t saves < <(printf '%s\n' "${items[@]}" | jq -r '
+            if .name then .name elif (.kind | test("^v?reddit")) then .id else (.url | sub("[?#].*$"; "") | sub("^.*/"; "") | sub("\\.[^.]*$"; "")) end
+            | ascii_downcase' 2>/dev/null | tr -d '\r')
+        while (( i < ${#items[@]} && downloaded < max_images )); do
             if [[ ! -d "$output_dir" ]]; then
                 mkdir -p "$output_dir" || { log_error "Cannot create the output directory: $output_dir"; return 1; }
                 made_dir=true
             fi
-            _reddit_download_item "$item" "$output_dir"
-            case $? in
-                0)
-                    ((downloaded++))
-                    ((STATS[files_downloaded]++))
-                    show_progress "$downloaded" "$max_images" "Downloading"
-                    ;;
-                2)
-                    ((skipped++))
-                    ((STATS[files_skipped]++))
-                    ;;
-                3)
-                    ((galleries++))
-                    continue
-                    ;;
-                *)
-                    ((failed++))
-                    ;;
-            esac
-
+            pids=(); group=(); busy=" "
+            limit=$(( max_images - downloaded ))
+            (( limit > REDDIT_PARALLEL )) && limit=$REDDIT_PARALLEL
+            (( limit < 1 )) && limit=1
+            while (( i < ${#items[@]} && ${#pids[@]} < limit )); do
+                if [[ -n "${had[${keys[$i]:-none}]:-}" ]]; then
+                    known=$(( known + 1 )); i=$(( i + 1 )); continue
+                fi
+                [[ "$busy" == *" ${saves[$i]:-} "* ]] && break
+                busy+="${saves[$i]:-} "
+                had["${keys[$i]:-none}"]=1
+                _reddit_download_item "${items[$i]}" "$output_dir" &
+                pids+=($!); group+=("$i"); i=$(( i + 1 ))
+            done
+            (( ${#pids[@]} == 0 )) && continue
+            for g in "${!pids[@]}"; do
+                wait "${pids[$g]}"; rc=$?
+                case $rc in
+                    0)
+                        ((downloaded++))
+                        ((STATS[files_downloaded]++))
+                        show_progress "$downloaded" "$max_images" "Downloading"
+                        ;;
+                    2)
+                        ((skipped++))
+                        ((STATS[files_skipped]++))
+                        ;;
+                    3) ((galleries++)) ;;
+                    *) ((failed++)) ;;
+                esac
+                if (( rc == 0 || rc == 2 )); then
+                    printf '%s\t%s\n' "$history_dir" "${keys[${group[$g]}]}" >> "$REDDIT_HISTORY_FILE" 2>/dev/null
+                else
+                    unset "had[${keys[${group[$g]}]}]"
+                fi
+            done
             sleep "$REDDIT_RATE_LIMIT_DELAY"
         done
+        before_all=$(( before_all + known ))
+        # newest first: once a whole page is known, so is everything after it
+        if [[ "$REDDIT_STOP_AT_KNOWN" == true ]] && (( ${#items[@]} > 0 && known == ${#items[@]} )); then break; fi
 
         [[ -z "$after" ]] && break
         sleep "$REDDIT_RATE_LIMIT_DELAY"
@@ -806,6 +852,10 @@ download_subreddit_images() {
     sites="$(grep . <<< "$others" | sort | uniq -c | sort -rn | head -n 4 | awk '{ printf "%s%s %d", (NR > 1 ? ", " : ""), $2, $1 }')"
 
     echo ""
+    if [[ $downloaded -eq 0 && $skipped -eq 0 && $before_all -gt 0 && $failed -eq 0 ]]; then
+        log_success "Nothing new in r/$subreddit ($before_all already downloaded before; --again fetches them anyway)"
+        return 0
+    fi
     if [[ $downloaded -eq 0 && $skipped -eq 0 ]]; then
         # Nothing was saved: say why, and do not leave an empty folder we made
         log_warning "Nothing was downloaded from r/$subreddit"
@@ -819,10 +869,45 @@ download_subreddit_images() {
 
     log_success "Downloaded $downloaded items from r/$subreddit"
     [[ $skipped -gt 0 ]] && log_info "Skipped $skipped (already existed)"
+    [[ $before_all -gt 0 ]] && log_info "Skipped $before_all downloaded before (--again fetches them anyway)"
     [[ $galleries -gt 0 ]] && log_warning "Skipped $galleries gallery post(s) — galleries need Reddit API credentials (Reddit > Reddit API Setup)"
     [[ -n "$sites" ]] && log_info "Not downloaded, links to other sites: $sites"
     [[ $failed -gt 0 ]] && log_warning "$failed downloads failed"
     return 0
+}
+
+# ── Favourites ────────────────────────────────────────────────────────────────
+
+reddit_favorites_list() { grep -v '^[[:space:]]*$' "$REDDIT_FAVORITES_FILE" 2>/dev/null; }
+
+# Args: add|remove, then names separated by commas or spaces
+reddit_favorites_edit() {
+    local how="$1" names="$2" n tmp current
+    tmp="$(mktemp "${REDDIT_FAVORITES_FILE}.XXXXXX")" || return 1
+    current="$(reddit_favorites_list)"
+    while IFS= read -r n; do
+        [[ -z "$n" ]] && continue
+        if [[ "$n" == !* ]]; then log_warning "Skipping \"${n#!}\": not a valid subreddit name"; continue; fi
+        current="$(grep -vixF -- "$n" <<< "$current")"
+        if [[ "$how" == add ]]; then current+=$'\n'"$n"; log_success "Added r/$n"; else log_success "Removed r/$n"; fi
+    done < <(_reddit_split_names "$names")
+    grep . <<< "$current" > "$tmp"
+    mv -f -- "$tmp" "$REDDIT_FAVORITES_FILE"
+}
+
+# Get what is new in every favourite. Args: base folder, max per subreddit
+reddit_update_favorites() {
+    local base="${1:-$HOME/Pictures/reddit}" max="${2:-200}" names
+    names="$(reddit_favorites_list | tr '\n' ' ')"
+    if [[ -z "${names// /}" ]]; then
+        log_error "No favourite subreddits yet. Add some with: vmgr reddit-favorites add EarthPorn,CityPorn"
+        return 1
+    fi
+    REDDIT_STOP_AT_KNOWN=true
+    download_subreddits_batch "$base" "$max" "$names" new
+    local rc=$?
+    REDDIT_STOP_AT_KNOWN=false
+    return $rc
 }
 
 # Split a list of subreddits typed as "a, b c,r/d" into one cleaned name per line

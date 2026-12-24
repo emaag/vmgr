@@ -434,7 +434,7 @@ test_write_credentials_creates_a_private_file() {
     assert_contains "REDDIT_CLIENT_ID=\"$GOOD_ID\"" "$(cat "$REDDIT_CONFIG_FILE")" "write: the id is saved"
     assert_contains "REDDIT_CLIENT_SECRET=\"$GOOD_SECRET\"" "$(cat "$REDDIT_CONFIG_FILE")" "write: the secret is saved"
     local mode; mode="$(stat -c '%a' "$REDDIT_CONFIG_FILE" 2>/dev/null || stat -f '%Lp' "$REDDIT_CONFIG_FILE")"
-    assert_equals "600" "$mode" "write: readable only by the owner"
+    on_windows_shell || assert_equals "600" "$mode" "write: readable only by the owner"
     assert_equals "0" "$(ls "$TEST_TMPDIR" | grep -c 'conf\.')" "write: no temp file is left behind"
     _cfg_teardown
 }
@@ -581,5 +581,45 @@ test_download_falls_back_to_reddits_copy() {
         _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"
         _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"; ls "$d" )"
     assert_equals $'0\n2\ngone.gif' "$out" "download: dead original falls back, is named by type, and is not fetched twice"
+    rm -rf "$d"
+}
+
+_hist_run() { # DIR [MAX]: a download with made-up posts and files
+    ( _reddit_fetch_listing() { PAGES=$(( ${PAGES:-0} + 1 )); echo x >> "$HD/pages"; REDDIT_HTTP_STATUS=200; REDDIT_RESPONSE="{}"; }
+      _reddit_get_access_token() { REDDIT_ACCESS_TOKEN=t; }
+      _reddit_extract_media() { local n; for n in 1 2 3 4 5; do echo "{\"kind\":\"image\",\"id\":\"p$n\",\"url\":\"https://i.redd.it/f$n.jpg\"}"; done; }
+      _reddit_other_sites() { :; }
+      _reddit_next_cursor() { [[ "$(wc -l < "$HD/pages")" -lt 3 ]] && echo t3_next; }
+      _reddit_download_item() { local u; u="$(jq -r .url <<< "$1")"; [[ -f "$2/${u##*/}" ]] && return 2; echo d > "$2/${u##*/}"; }
+      REDDIT_RATE_LIMIT_DELAY=0; REDDIT_HISTORY_FILE="$HD/history"
+      download_subreddit_images somesub "$1" "${2:-100}" new 2>&1 )
+}
+test_history_skips_what_was_deleted() {
+    HD="$(mktemp -d)"
+    _hist_run "$HD/out" >/dev/null
+    assert_equals "5" "$(ls "$HD/out" | wc -l | tr -d ' ')" "history: first run saves everything once"
+    assert_equals "5" "$(wc -l < "$HD/history" | tr -d ' ')" "history: and remembers it"
+    rm -f "$HD/out/f2.jpg" "$HD/pages"
+    _hist_run "$HD/out" >/dev/null
+    assert_file_not_exists "$HD/out/f2.jpg" "history: a deleted file is not fetched again"
+    rm -f "$HD/pages"; REDDIT_STOP_AT_KNOWN=true; _hist_run "$HD/out" >/dev/null; REDDIT_STOP_AT_KNOWN=false
+    assert_equals "1" "$(wc -l < "$HD/pages" | tr -d ' ')" "history: an update stops at a page with nothing new"
+    rm -f "$HD/pages"; REDDIT_AGAIN=true; _hist_run "$HD/out" >/dev/null; REDDIT_AGAIN=false
+    assert_file_exists "$HD/out/f2.jpg" "history: --again fetches it"
+    rm -f "$HD/pages"; _hist_run "$HD/other" 2 >/dev/null
+    assert_equals "2" "$(ls "$HD/other" | wc -l | tr -d ' ')" "history: another folder starts afresh, and the limit holds"
+    rm -rf "$HD"
+}
+
+test_favorites_are_kept() {
+    local d; d="$(mktemp -d)"
+    ( REDDIT_FAVORITES_FILE="$d/fav"
+      reddit_favorites_edit add "r/One, two,bad!name one" >/dev/null 2>&1
+      reddit_favorites_edit remove "TWO" >/dev/null 2>&1
+      reddit_favorites_list > "$d/out"
+      download_subreddits_batch() { echo "$*|$REDDIT_STOP_AT_KNOWN" > "$d/call"; }
+      reddit_update_favorites /base 7 >/dev/null 2>&1 )
+    assert_equals "One" "$(cat "$d/out")" "favourites: added once, removed ignoring case"
+    assert_equals "/base 7 One  new|true" "$(cat "$d/call")" "favourites: an update asks for the newest"
     rm -rf "$d"
 }

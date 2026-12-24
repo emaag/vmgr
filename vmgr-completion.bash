@@ -9,7 +9,7 @@ _vmgr_completion() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
     # Main commands
-    local commands="rename flatten cleanup duplicates similar covers junk music music-plan rename-plan flatten-plan plan-apply auto subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup"
+    local commands="rename flatten cleanup duplicates similar covers new-movie movie-info movie-rename health junk music music-plan rename-plan flatten-plan plan-apply auto subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup reddit-favorites reddit-update"
 
     # Special commands (prefixed with --)
     local special_commands="--organize --undo-organize --list-undo --empty-trash"
@@ -54,6 +54,9 @@ _vmgr_completion() {
         --cover-name
         --make-covers
         --fetch-covers
+        --choose
+        --subtitles
+        --again
         --cover-position
         --cover-width
         --music-pattern

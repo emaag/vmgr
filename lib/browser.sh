@@ -514,6 +514,10 @@ _browser_interactive() {
                 IFS= read -e -r -p "${COLOR_CYAN}${SYMBOL_ARROW}${COLOR_RESET} Path: " -i "$current_dir/" typed
                 [[ -n "${saved_tty:-}" ]] && stty -icanon -echo min 1 time 0 2>/dev/null
                 printf '\033[?25l'
+                # a whole path pasted after the folder that was filled in
+                case "${typed#"$current_dir"/}" in
+                    /*|'~'*|[A-Za-z]:[\\/]*) [[ -d "$typed" ]] || typed="${typed#"$current_dir"/}" ;;
+                esac
                 typed="${typed/#\~/$HOME}"
                 if [[ -n "$typed" ]]; then
                     if validated="$(validate_directory "$typed" 2>/dev/null)" && _browser_goto "$validated"; then
