@@ -189,6 +189,12 @@ _print_summary_card() {
     [[ ${STATS[catalog_removed]:-0}       -gt 0 ]] && rows+=("Removed from catalog" "${STATS[catalog_removed]}")
     [[ ${STATS[catalog_unchanged]:-0}     -gt 0 ]] && rows+=("Unchanged" "${STATS[catalog_unchanged]}")
     [[ ${STATS[files_skipped]:-0}         -gt 0 ]] && rows+=("Files skipped" "${STATS[files_skipped]}")
+    local made="created" added="added"
+    [[ "${DRY_RUN:-false}" == true ]] && { made="to create"; added="to add"; }
+    [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("Folders checked" "${STATS[covers_checked]}")
+    [[ ${STATS[covers_made]:-0}           -gt 0 ]] && rows+=("Covers $made" "${STATS[covers_made]}")
+    [[ ${STATS[covers_backs]:-0}          -gt 0 ]] && rows+=("Back covers $added" "${STATS[covers_backs]}")
+    [[ ${STATS[covers_missing]:-0}        -gt 0 ]] && rows+=("Covers missing" "${STATS[covers_missing]}")
     [[ ${STATS[subtitles_generated]:-0}   -gt 0 ]] && rows+=("Subtitles generated" "${STATS[subtitles_generated]}")
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")
     [[ ${STATS[subtitles_no_speech]:-0}   -gt 0 ]] && rows+=("No speech found" "${STATS[subtitles_no_speech]}")

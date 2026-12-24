@@ -15,6 +15,7 @@
 # Plans live in <plans>/pending until they finish, then move to <plans>/done. A dry
 # run writes its plans to <plans>/dryrun instead, which later runs never apply.
 # Hashing is always off: organizing needs tags, not content hashes.
+# A plan with moves that cannot happen (name taken, file gone) goes to <plans>/blocked.
 # Moves are recorded for undo like any other operation. Only one run at a time
 # (a lock folder; a stale lock from a dead process is cleared).
 #
@@ -53,15 +54,21 @@ _auto_lock() {
     rm -rf "$lock"; mkdir "$lock" 2>/dev/null && echo $$ > "$lock/pid"
 }
 
-# Apply one plan with drop-and-resume. Echoes nothing; returns 0 when complete,
-# 2 when it must be left pending.
+# Apply one plan with drop-and-resume, then file it. Returns 0 when complete (moved to
+# done), 2 when it stays pending, 3 when some moves are impossible (moved to blocked).
 _auto_apply() {
     local plan="$1" root="$2" attempt rc
+    local plans="${PLAN_DIR:-$HOME/.video-manager-logs/plans}"
     for (( attempt = 1; attempt <= AUTO_ATTEMPTS; attempt++ )); do
         plan_apply "$plan"; rc=$?
-        (( rc == 0 )) && return 0
+        if (( rc == 0 )); then mv -- "$plan" "$plans/done/"; return 0; fi
+        if (( rc == 3 )); then
+            mkdir -p "$plans/blocked" && mv -- "$plan" "$plans/blocked/"
+            log_warning "Some moves could not be made, see $plans/blocked/$(basename "$plan")"
+            return 3
+        fi
         (( attempt < AUTO_ATTEMPTS )) || break
-        log_warning "Drive dropped (attempt $attempt of $AUTO_ATTEMPTS)"
+        log_warning "Not finished (attempt $attempt of $AUTO_ATTEMPTS)"
         _auto_wait_online "$root" "$AUTO_WAIT" || break
     done
     return 2
@@ -77,7 +84,7 @@ auto_run() {
     _auto_lock "$plans/auto.lock" || { log_warning "Another auto run is already in progress"; return 0; }
     trap 'rm -rf "'"$plans"'/auto.lock"' RETURN
 
-    local failed=0 moved_any=false plan root
+    local failed=0 blocked=0 moved_any=false plan root rc
     # Organizing needs tags, not content hashes. Hashing reads every byte of every file
     # (hours over a network share) and would make an --no-hash catalog look out of date.
     local CATALOG_INCLUDE_HASH=false
@@ -87,8 +94,13 @@ auto_run() {
     for plan in "$pending"/*.plan; do
         root="$(sed -n 's/^# source-root: //p' "$plan" | head -n 1)"
         _auto_online "$root" || { log_info "Pending plan waits for its drive: $(basename "$plan")"; continue; }
+        if [[ "$DRY_RUN" == true ]]; then
+            log_info "[DRY RUN] Would resume plan: $(basename "$plan")"
+            continue
+        fi
         log_info "Resuming plan: $(basename "$plan")"
-        if _auto_apply "$plan" "$root"; then mv -- "$plan" "$done_dir/"; moved_any=true; else failed=1; fi
+        _auto_apply "$plan" "$root"; rc=$?
+        case $rc in 0) moved_any=true ;; 3) blocked=1; moved_any=true ;; *) failed=1 ;; esac
     done
     shopt -u nullglob
 
@@ -124,7 +136,8 @@ auto_run() {
             continue
         fi
         log_info "$task: applying $count move(s)"
-        if _auto_apply "$plan" "$dir"; then mv -- "$plan" "$done_dir/"; moved_any=true; else failed=1; fi
+        _auto_apply "$plan" "$dir"; rc=$?
+        case $rc in 0) moved_any=true ;; 3) blocked=1; moved_any=true ;; *) failed=1 ;; esac
     done
 
     # 5. refresh the catalog so it matches the new layout
@@ -135,6 +148,10 @@ auto_run() {
     if (( failed )); then
         log_warning "Finished with work left pending in $pending (run again to resume)"
         return 2
+    fi
+    if (( blocked )); then
+        log_warning "Finished, but some moves could not be made: see $plans/blocked"
+        return 1
     fi
     log_success "Auto run complete"
     return 0

@@ -89,3 +89,30 @@ test_delete_config_profile_removes_the_file() {
     assert_equals "1" "$rc" "delete: a second delete reports not found"
     _teardown
 }
+
+test_config_quotes_survive_and_are_not_run() {
+    _setup
+    FILTER_PATTERN='a"b $(touch '"$TEST_TMPDIR"'/ran)'; local want="$FILTER_PATTERN"
+    save_config quoted >/dev/null 2>&1; FILTER_PATTERN=""
+    load_config quoted >/dev/null 2>&1
+    assert_equals "$want" "$FILTER_PATTERN" "config: quotes and dollar signs restored as typed"
+    assert_file_not_exists "$TEST_TMPDIR/ran" "config: a saved value is never executed"
+    _teardown
+}
+
+test_load_config_refuses_a_damaged_profile() {
+    _setup
+    printf 'DRY_RUN=true\nFILTER_PATTERN="a"b"\n' > "$TEST_TMPDIR/.video-manager-config-bad.conf"
+    local rc=0; load_config bad >/dev/null 2>&1 || rc=$?
+    assert_equals "1" "$rc" "config: damaged profile reported"
+    assert_equals "false" "$DRY_RUN" "config: damaged profile not half applied"
+    _teardown
+}
+
+test_load_config_without_USER() {
+    _setup
+    save_config cron >/dev/null 2>&1
+    local rc=0; ( unset USER; load_config cron ) >/dev/null 2>&1 || rc=$?
+    assert_equals "0" "$rc" "config: loads when USER is not set (cron)"
+    _teardown
+}

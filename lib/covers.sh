@@ -315,6 +315,12 @@ check_cover_art() {
         fi
     done
 
+    STATS[covers_checked]=$checked
+    STATS[covers_missing]=${#missing[@]}
+    STATS[covers_backless]=${#backless[@]}
+    STATS[covers_made]=0
+    STATS[covers_backs]=0
+
     echo ""
     if [[ "$COVER_SHOW_PRESENT" == true && ${#present[@]} -gt 0 ]]; then
         echo -e "${COLOR_BOLD}${COLOR_GREEN}Folders WITH a cover:${COLOR_RESET}"
@@ -358,7 +364,7 @@ check_cover_art() {
         else
             echo -e "${COLOR_BOLD}${COLOR_CYAN}Creating covers:${COLOR_RESET}"
             COVER_ROOT="$directory"
-            local d made=0 nosrc=0 failed=0 unclear=0 asked=0 rc extra=""
+            local d made=0 nosrc=0 failed=0 unclear=0 asked=0 rc extra="" stop=false
             for d in "${missing[@]}"; do
                 if [[ "$fetch" == true ]]; then
                     (( asked++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
@@ -367,7 +373,7 @@ check_cover_art() {
                         0) ((made++)); continue ;;
                         2) ((unclear++)); continue ;;
                         3) ((failed++)); continue ;;
-                        4) break ;;
+                        4) stop=true; break ;;
                     esac
                     # no match: fall back to a frame or folder.png
                     if [[ "$have_ff" == false ]]; then
@@ -380,6 +386,7 @@ check_cover_art() {
             done
             local backs=0
             for d in "${backless[@]}"; do
+                [[ "$stop" == true ]] && break      # refused or rate limited above
                 (( asked++ > 0 )) && sleep "${COVER_FETCH_DELAY:-1}"
                 _cover_fetch_one "$d" back; rc=$?
                 case $rc in
@@ -390,6 +397,9 @@ check_cover_art() {
                     4) break ;;
                 esac
             done
+            STATS[covers_made]=$made
+            STATS[covers_backs]=$backs
+            [[ "$DRY_RUN" == true ]] || STATS[covers_missing]=$(( ${#missing[@]} - made ))
             (( ${#backless[@]} > 0 )) && extra=", $backs back covers $([[ "$DRY_RUN" == true ]] && echo "would be added" || echo added)"
             (( unclear > 0 )) && extra+=", $unclear unclear"
             echo ""

@@ -35,7 +35,7 @@ _create_undo_log() {
 # Operation: Organize by Subfolder Names
 # Operation ID: organize-$operation_id
 # Timestamp: $(date '+%Y-%m-%d %H:%M:%S')
-# Format: source_path|destination_path
+# Format: source_path<US>destination_path
 EOF
 
     echo "$undo_file"
@@ -48,7 +48,7 @@ _log_move_operation() {
     local source="$2"
     local dest="$3"
 
-    echo "$source|$dest" >> "$undo_log"
+    printf '%s\x1f%s\n' "$source" "$dest" >> "$undo_log"
 }
 
 ################################################################################
@@ -125,7 +125,10 @@ undo_organize_operation() {
     local current=0
 
     # Read undo log in reverse order and restore files
-    while IFS='|' read -r source dest; do
+    local entry source dest
+    local -a remaining=()     # entries that could still be restored by another undo
+    while IFS= read -r entry; do
+        undo_split "$entry"; source="$UNDO_SRC"; dest="$UNDO_DST"
         ((current++))
 
         if [[ "$ORGANIZE_SHOW_PROGRESS" == true ]]; then
@@ -140,18 +143,21 @@ undo_organize_operation() {
         if [[ ! -f "$dest" ]]; then
             log_verbose "Skipping (file no longer exists): $(basename "$dest")"
             ((error_count++))
+            # neither folder there means the drive is away, not that the file is gone
+            [[ ! -d "$(dirname "$dest")" && ! -d "$(dirname "$source")" ]] && remaining+=("$entry")
             continue
         fi
 
         # Check if source location is available
         local source_dir=$(dirname "$source")
-        if [[ ! -d "$source_dir" ]]; then
+        if [[ ! -d "$source_dir" && "$DRY_RUN" != true ]]; then
             mkdir -p "$source_dir"
         fi
 
         if [[ -f "$source" ]]; then
             log_warning "Source already exists: $(basename "$source")"
             ((error_count++))
+            remaining+=("$entry")
             continue
         fi
 
@@ -170,6 +176,7 @@ undo_organize_operation() {
             else
                 log_error "Failed to restore: $(basename "$dest")"
                 ((error_count++))
+                remaining+=("$entry")
             fi
         fi
     done < <(grep -v '^#' "$undo_log" | awk '{ l[NR] = $0 } END { for (i = NR; i > 0; i--) print l[i] }')
@@ -191,7 +198,15 @@ undo_organize_operation() {
     fi
 
     # Archive the undo log
-    if [[ $success_count -gt 0 && "$DRY_RUN" == false ]]; then
+    if [[ $success_count -gt 0 && "$DRY_RUN" == false && ${#remaining[@]} -gt 0 ]]; then
+        # Keep what is left (oldest first again, same age) so undo can be run again
+        local rest="${undo_log}.rest" r
+        {
+            grep '^#' "$undo_log"
+            for (( r = ${#remaining[@]} - 1; r >= 0; r-- )); do printf '%s\n' "${remaining[$r]}"; done
+        } > "$rest" && touch -r "$undo_log" "$rest" && mv "$rest" "$undo_log"
+        log_warning "${#remaining[@]} file(s) could not be restored. Fix the cause and run undo again."
+    elif [[ $success_count -gt 0 && "$DRY_RUN" == false ]]; then
         mv "$undo_log" "${undo_log}.completed"
         log_info "Undo log archived"
     fi
@@ -215,7 +230,7 @@ _trash_roots() {
     local f root
     shopt -s nullglob
     for f in "$UNDO_LOG_DIR"/*.log; do
-        grep -v '^#' "$f" | cut -d'|' -f2 | grep "/$VMGR_TRASH_DIR/" | sed "s|\(.*/$VMGR_TRASH_DIR\)/.*|\1|"
+        undo_log_dests "$f" | grep "/$VMGR_TRASH_DIR/" | sed "s|\(.*/$VMGR_TRASH_DIR\)/.*|\1|"
     done | sort -u | while IFS= read -r root; do
         [[ "$(basename "$root")" == "$VMGR_TRASH_DIR" && -d "$root" ]] && echo "$root"
     done
@@ -306,7 +321,7 @@ empty_trash() {
         gone=false
         while IFS= read -r dest; do
             [[ -e "$dest" ]] || { gone=true; break; }
-        done < <(grep -v '^#' "$f" | cut -d'|' -f2 | grep "/$VMGR_TRASH_DIR/")
+        done < <(undo_log_dests "$f" | grep "/$VMGR_TRASH_DIR/")
         if $gone; then
             mv "$f" "${f}.expired" 2>/dev/null
             [[ -f "${f%.log}.catalog" ]] && mv "${f%.log}.catalog" "${f%.log}.catalog.expired" 2>/dev/null

@@ -20,7 +20,7 @@
 # Framed header: product name and version, then a status strip with the dry-run
 # state and the folder currently selected.
 show_header() {
-    clear
+    [[ -n "${UI_BUFFERED:-}" ]] || clear      # ui_draw paints over the old screen
     _ui_measure
 
     local dry_plain dry_styled folder folder_styled
@@ -1002,6 +1002,22 @@ handle_junk() {
     run_menu_loop show_junk_menu _handle_junk_choice false
 }
 
+# After a check that found something missing: offer to create it, from ThePornDB or
+# from a video frame, whichever the menu is set to.
+_covers_offer_create() {
+    (( ${STATS[covers_missing]:-0} + ${STATS[covers_backless]:-0} > 0 )) || return 0
+    local from="a video frame" fetch="$COVER_FETCH" show="$COVER_SHOW_PRESENT"
+    if _covers_menu_fetch; then COVER_FETCH=true; from="ThePornDB, else a video frame"; else COVER_FETCH=false; fi
+    echo ""
+    if ui_confirm "Create the missing covers now (from $from)?"; then
+        COVER_MAKE=true COVER_SHOW_PRESENT=false
+        check_cover_art "$TARGET_FOLDER"
+        COVER_MAKE=false
+        [[ "$DRY_RUN" == true ]] || log_success "Done. Remove a cover you do not like and run again, or replace it by hand."
+    fi
+    COVER_FETCH="$fetch" COVER_SHOW_PRESENT="$show"
+}
+
 # Choice handler for the cover art menu
 _handle_covers_choice() {
     local choice="$1"
@@ -1009,7 +1025,10 @@ _handle_covers_choice() {
         1)
             if get_directory_input; then
                 start_operation "Check Cover Art"
+                local _make="$COVER_MAKE"; COVER_MAKE=false
                 check_cover_art "$TARGET_FOLDER"
+                _covers_offer_create
+                COVER_MAKE="$_make"
                 end_operation
                 ui_pause
             fi
@@ -1039,13 +1058,7 @@ _handle_covers_choice() {
                 if _covers_menu_fetch; then COVER_FETCH=true; else COVER_FETCH=false; fi
                 check_cover_art "$TARGET_FOLDER"
                 COVER_SHOW_PRESENT="$_show"
-                echo ""
-                if ui_confirm "Create the missing covers now?"; then
-                    COVER_MAKE=true
-                    check_cover_art "$TARGET_FOLDER"
-                    COVER_MAKE=false
-                    log_success "Done. Remove a cover you do not like and run again, or replace it by hand."
-                fi
+                _covers_offer_create
                 COVER_FETCH="$_fetch"
                 end_operation
                 ui_pause
@@ -1085,8 +1098,9 @@ handle_duplicates() {
 
 # Configure basic subtitle settings (model, format, language)
 _handle_subtitle_configure() {
+    local model_choice format_choice lang_choice
+    _draw_model_picker() {
     show_screen "Configure Subtitle Settings"
-
     ui_section "Whisper model (now: $WHISPER_MODEL)"
     ui_item 1 "tiny"   "Fastest, least accurate"
     ui_item 2 "base"   "Balanced (default)"
@@ -1094,7 +1108,10 @@ _handle_subtitle_configure() {
     ui_item 4 "medium" "Better accuracy"
     ui_item 5 "large"  "Best accuracy, slowest"
     ui_prompt "Model"
-    ui_read_choice model_choice
+    }
+    local now=2
+    case "$WHISPER_MODEL" in tiny) now=1 ;; small) now=3 ;; medium) now=4 ;; large*) now=5 ;; esac
+    ui_pick model_choice _draw_model_picker "$now"
     case "$model_choice" in
         1) WHISPER_MODEL="tiny" ;;
         2) WHISPER_MODEL="base" ;;
@@ -1103,14 +1120,17 @@ _handle_subtitle_configure() {
         5) WHISPER_MODEL="large" ;;
     esac
 
-    echo ""
+    _draw_format_picker() {
+    show_screen "Configure Subtitle Settings"
     ui_section "Output format (now: $SUBTITLE_FORMAT)"
     ui_item 1 "srt"  "SubRip (default)"
     ui_item 2 "vtt"  "WebVTT"
     ui_item 3 "txt"  "Plain text"
     ui_item 4 "json" "JSON"
     ui_prompt "Format"
-    ui_read_choice format_choice
+    }
+    case "$SUBTITLE_FORMAT" in vtt) now=2 ;; txt) now=3 ;; json) now=4 ;; *) now=1 ;; esac
+    ui_pick format_choice _draw_format_picker "$now"
     case "$format_choice" in
         1) SUBTITLE_FORMAT="srt" ;;
         2) SUBTITLE_FORMAT="vtt" ;;
@@ -1425,9 +1445,10 @@ _handle_catalog_choice() {
         1)
             # Scan & catalog a drive or folder
             _catalog_require_jq || { ui_pause; return 0; }
-            show_screen "Scan & Catalog a Drive"
             local -a mounts=()
             mapfile -t mounts < <(catalog_detect_mounts)
+            _draw_drive_picker() {
+            show_screen "Scan & Catalog a Drive"
             ui_section "Drives found"
             if (( ${#mounts[@]} == 0 )); then
                 printf '  %s(none detected: browse for a folder or type a path)%s\n' "$UI_DIM" "$COLOR_RESET"
@@ -1441,8 +1462,9 @@ _handle_catalog_choice() {
             ui_item F "Browse for a folder" "" toggle
             ui_item T "Type a path" "" toggle
             ui_prompt "Choose"
+            }
             local pick scan_target=""
-            ui_read_choice pick
+            ui_pick pick _draw_drive_picker
             case "$pick" in
                 [1-9])
                     (( pick <= ${#mounts[@]} )) && scan_target="${mounts[$(( pick - 1 ))]}"
@@ -1475,6 +1497,7 @@ _handle_catalog_choice() {
         3)
             # Search catalog
             _catalog_require_jq || { ui_pause; return 0; }
+            _draw_filter_picker() {
             show_screen "Search Catalog"
             ui_section "Filter by media type"
             ui_item 1 "All media"
@@ -1482,7 +1505,9 @@ _handle_catalog_choice() {
             ui_item 3 "Images only"
             ui_item 4 "Audio only"
             ui_prompt "Filter"
-            ui_read_choice filter_choice
+            }
+            local filter_choice
+            ui_pick filter_choice _draw_filter_picker
 
             local media_filter="all"
             case "$filter_choice" in
@@ -2072,6 +2097,7 @@ _handle_reddit_choice() {
             local default_dir="$HOME/Pictures/reddit/${subreddit}"
             ui_ask output_dir "Output directory [${default_dir}]"
             [[ -z "$output_dir" ]] && output_dir="$default_dir"
+            output_dir="${output_dir/#\~/$HOME}"
 
             ui_ask max_images "Max images to download [200]"
             [[ -z "$max_images" || ! "$max_images" =~ ^[0-9]+$ ]] && max_images=200
@@ -2094,6 +2120,7 @@ _handle_reddit_choice() {
             local base_dir
             ui_ask base_dir "Folder to put them in [$HOME/Pictures/reddit]"
             [[ -z "$base_dir" ]] && base_dir="$HOME/Pictures/reddit"
+            base_dir="${base_dir/#\~/$HOME}"
             ui_ask max_images "Max items per subreddit [200]"
             [[ -z "$max_images" || ! "$max_images" =~ ^[0-9]+$ ]] && max_images=200
             echo ""
@@ -2116,7 +2143,7 @@ handle_reddit() {
 interactive_menu() {
     local choice
     while true; do
-        show_main_menu
+        ui_draw show_main_menu
         ui_read_choice choice || { echo ""; exit 0; }
         [[ "$choice" == ESC ]] && continue
         _handle_main_menu_choice "$choice"

@@ -231,6 +231,11 @@ STATS[catalog_updated]=0
 STATS[catalog_removed]=0
 STATS[catalog_unchanged]=0
 STATS[files_skipped]=0
+STATS[covers_checked]=0
+STATS[covers_missing]=0
+STATS[covers_backless]=0
+STATS[covers_made]=0
+STATS[covers_backs]=0
 STATS[errors]=0
 STATS[duplicates_found]=0
 STATS[space_saved]=0
@@ -350,7 +355,31 @@ undo_record() {
     if [[ -z "$UNDO_CURRENT_LOG" || ! -f "$UNDO_CURRENT_LOG" ]]; then
         _undo_start_log || return 0
     fi
-    printf '%s|%s\n' "$1" "$2" >> "$UNDO_CURRENT_LOG"
+    printf '%s\x1f%s\n' "$1" "$2" >> "$UNDO_CURRENT_LOG"
+}
+
+# undo_split LINE: read one undo log line into UNDO_SRC and UNDO_DST. Fields are
+# separated by the unit separator, which file names do not use. Logs from before that
+# used "|": when a name holds one too, pick the split whose new path exists.
+undo_split() {
+    local line="$1" left right
+    if [[ "$line" == *$'\x1f'* ]]; then
+        UNDO_SRC="${line%%$'\x1f'*}"; UNDO_DST="${line#*$'\x1f'}"
+        return 0
+    fi
+    UNDO_SRC="${line%%|*}"; UNDO_DST="${line#*|}"
+    left="$UNDO_SRC"; right="$UNDO_DST"
+    while [[ "$right" == *"|"* && ! -e "$right" ]]; do
+        left+="|${right%%|*}"; right="${right#*|}"
+    done
+    [[ -e "$right" ]] && { UNDO_SRC="$left"; UNDO_DST="$right"; }
+    return 0
+}
+
+# Print the new path of every entry in an undo log
+undo_log_dests() {
+    local line
+    while IFS= read -r line; do undo_split "$line"; printf '%s\n' "$UNDO_DST"; done < <(grep -v '^#' "$1")
 }
 
 # Number of changes recorded in the current undo log.
@@ -440,9 +469,11 @@ run_menu_loop() {
     local handler_func="$2"
     local reset_stats="${3:-true}"
 
+    declare -F ui_draw >/dev/null && unset "UI_MENU_LAST[$menu_func]"   # start at the top
+
     while true; do
         # Display the menu
-        "$menu_func"
+        if declare -F ui_draw >/dev/null; then ui_draw "$menu_func"; else "$menu_func"; fi
 
         # Read user choice: one keypress when the theme module is loaded
         if [[ "$(type -t ui_read_choice)" == "function" ]]; then
@@ -466,7 +497,7 @@ run_menu_loop() {
                     echo "Invalid option"
                 fi
                 # On a terminal the message flashes and the menu redraws; elsewhere wait
-                if [[ -t 0 && -t 1 ]]; then sleep 1; else pause_for_key; fi
+                if [[ -t 0 && -t 1 ]] && declare -F ui_flash >/dev/null; then ui_flash 1; else pause_for_key; fi
                 ;;
         esac
 
@@ -511,6 +542,11 @@ reset_statistics() {
     STATS[catalog_removed]=0
     STATS[catalog_unchanged]=0
     STATS[files_skipped]=0
+    STATS[covers_checked]=0
+    STATS[covers_missing]=0
+    STATS[covers_backless]=0
+    STATS[covers_made]=0
+    STATS[covers_backs]=0
     STATS[errors]=0
     STATS[duplicates_found]=0
     STATS[space_saved]=0

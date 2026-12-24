@@ -272,3 +272,39 @@ test_covers_fetch_adds_a_missing_back_in_nested_folders() {
     assert_contains "b0.jpg" "$(cat "$d/2.jpg" 2>/dev/null)" "covers fetch: back added beside an existing front"
     _fetch_teardown
 }
+
+test_covers_fetch_stops_after_a_rate_limit() {
+    _fetch_setup
+    mkdir -p "$TEST_TMPDIR/lib/Other"; touch "$TEST_TMPDIR/lib/Other/folder.jpg"
+    FAKE_CODE=429
+    local out; out=$(_run_fetch)
+    assert_equals "1" "$(grep -c 'too many requests' <<< "$out")" "covers fetch: asks once, then stops for the backs too"
+    _fetch_teardown
+}
+
+test_covers_summary_counts() {
+    _setup
+    check_cover_art "$TEST_TMPDIR" >/dev/null 2>&1
+    assert_equals "3:1:0" "${STATS[covers_checked]}:${STATS[covers_missing]}:${STATS[covers_made]:-0}" "covers: counts reach the summary"
+    _teardown
+}
+
+test_covers_menu_check_offers_to_create() {
+    _setup
+    local out
+    out="$(HOME="$TEST_TMPDIR" bash -c '
+        root="$1"; dir="$2"
+        for m in core platform logging utils theme covers ui; do source "$root/lib/$m.sh"; done >/dev/null 2>&1
+        get_directory_input() { TARGET_FOLDER="$dir"; }
+        ui_pause() { :; }
+        _cover_make_one() { echo "MADE ${1##*/}"; }
+        ffmpeg() { :; }; ffprobe() { :; }
+        COVER_FETCH=false
+        _handle_covers_choice 1 <<< y; echo "=== no"; _handle_covers_choice 1 <<< n' _ "$VMGR_ROOT" "$TEST_TMPDIR" 2>&1)"
+    assert_contains "MADE Lacks" "${out%%=== no*}" "covers menu: a check offers to create what is missing"
+    assert_contains "Covers created" "${out%%=== no*}" "covers menu: the summary says so"
+    assert_not_contains "MADE" "${out#*=== no}" "covers menu: answering no creates nothing"
+    assert_contains "Covers missing" "${out#*=== no}" "covers menu: and the summary shows what is missing"
+    assert_not_contains "Nothing to report" "$out" "covers menu: never \"Nothing to report\""
+    _teardown
+}

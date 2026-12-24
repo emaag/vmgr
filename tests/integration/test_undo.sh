@@ -215,3 +215,34 @@ test_a_dry_run_conversion_changes_and_records_nothing() {
     assert_equals "0" "$(undo_recorded_count)" "dry run: nothing recorded"
     _unfake_convert; _teardown
 }
+
+test_undo_handles_a_pipe_in_the_name() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/t/s"; touch "$TEST_TMPDIR/t/s/A | B.mp4"
+    start_operation "Flatten" >/dev/null 2>&1
+    flatten_directory "$TEST_TMPDIR/t" false >/dev/null 2>&1
+    undo_last_operation >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/t/s/A | B.mp4" "undo: name with | restored"
+    # a log written before the separator changed
+    mkdir -p "$UNDO_LOG_DIR"; mv "$TEST_TMPDIR/t/s/A | B.mp4" "$TEST_TMPDIR/t/C | D.mp4"
+    printf '# Undo Log\n%s|%s\n' "$TEST_TMPDIR/t/s/A | B.mp4" "$TEST_TMPDIR/t/C | D.mp4" > "$UNDO_LOG_DIR/old.log"
+    undo_organize_operation old >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/t/s/A | B.mp4" "undo: old log with | in both names restored"
+    _teardown
+}
+
+test_partial_undo_can_be_finished_later() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/t/s"; echo 1 > "$TEST_TMPDIR/t/s/1.mp4"; echo 2 > "$TEST_TMPDIR/t/s/2.mp4"
+    start_operation "Flatten" >/dev/null 2>&1
+    flatten_directory "$TEST_TMPDIR/t" false >/dev/null 2>&1
+    echo other > "$TEST_TMPDIR/t/s/1.mp4"
+    undo_last_operation >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/t/s/2.mp4" "partial undo: the free one is restored"
+    assert_equals "1" "$(_count_logs)" "partial undo: the log stays"
+    rm "$TEST_TMPDIR/t/s/1.mp4"
+    undo_last_operation >/dev/null 2>&1
+    assert_equals "1" "$(cat "$TEST_TMPDIR/t/s/1.mp4" 2>/dev/null)" "partial undo: the rest is restored later"
+    assert_equals "0" "$(_count_logs)" "partial undo: then the log is archived"
+    _teardown
+}

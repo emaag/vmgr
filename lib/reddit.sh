@@ -48,7 +48,7 @@ _reddit_load_credentials() {
 
     local file_owner
     file_owner=$(stat -c '%U' "$REDDIT_CONFIG_FILE" 2>/dev/null || stat -f '%Su' "$REDDIT_CONFIG_FILE" 2>/dev/null)
-    if [[ "$file_owner" != "$USER" ]]; then
+    if [[ "$file_owner" != "${USER:-$(id -un)}" ]]; then
         log_warning "Reddit config not owned by current user ($file_owner) — refusing to load: $REDDIT_CONFIG_FILE"
         return 1
     fi
@@ -182,9 +182,10 @@ reddit_setup_interactive() {
         command -v "$tool" >/dev/null 2>&1 || { log_error "$tool is required for Reddit downloads"; return 1; }
     done
 
-    show_screen "Reddit API Setup"
-    ui_section "Status"
     if reddit_api_configured; then
+        _draw_reddit_picker() {
+        show_screen "Reddit API Setup"
+        ui_section "Status"
         ui_kv "Credentials" "saved in $REDDIT_CONFIG_FILE"
         ui_kv "Downloads" "API: galleries included, normal speed"
         echo ""
@@ -192,8 +193,9 @@ reddit_setup_interactive() {
         ui_item R "Replace the credentials"
         ui_item D "Delete the credentials"
         ui_prompt "Choose"
+        }
         local choice
-        ui_read_choice choice
+        ui_pick choice _draw_reddit_picker
         case "$choice" in
             t|T)
                 local saved_id saved_secret result
@@ -218,6 +220,8 @@ reddit_setup_interactive() {
         esac
         echo ""
     else
+        show_screen "Reddit API Setup"
+        ui_section "Status"
         ui_kv "Credentials" "not set up"
         ui_kv "Downloads" "public feed: slower, and galleries are skipped"
         echo ""
@@ -382,33 +386,83 @@ _reddit_fetch_listing() {
 }
 
 # Extract downloadable media items from a listing response as NDJSON.
-# Each line: {"kind": "...", "id": "...", "url": "..."}
-# kind is one of: image, video, gifv, reddit_video
+# Each line: {"kind": "...", "id": "...", "url": "...", "alt": [...]}
+# kind is one of: image, video, gifv, reddit_video. alt (only when there are any) lists
+# Reddit's own saved copies, best first, for when the original is gone.
 _reddit_extract_media() {
     jq -c '
+        def ext: (sub("\\?.*$"; "") | (capture("\\.(?<e>[A-Za-z0-9]{3,4})$") | .e) // "jpg" | ascii_downcase);
+        def item($kind; $id; $url; $alt):
+            ($alt | map(select(.url != null and .url != "" and .url != $url))) as $a |
+            {kind: $kind, id: $id, url: $url} + (if ($a | length) > 0 then {alt: $a} else {} end);
         .data.children[].data |
         . as $p |
-        ($p.media.reddit_video.fallback_url // $p.secure_media.reddit_video.fallback_url // null) as $rv |
-        if ($p.is_video == true) and ($rv != null and $rv != "") then
-            {kind: "reddit_video", id: $p.id, url: ($rv | sub("\\?.*$"; ""))}
-        elif ($p.url? // "" | test("\\.gifv$"; "i")) then
-            {kind: "gifv", id: $p.id, url: ($p.url | sub("\\.gifv$"; ".mp4"; "i"))}
-        elif ($p.url? // "" | test("\\.(mp4|webm)$"; "i")) then
-            {kind: "video", id: $p.id, url: $p.url}
-        elif ($p.url? // "" | test("\\.(jpg|jpeg|png|gif|webp)$"; "i")) then
-            {kind: "image", id: $p.id, url: $p.url}
-        elif (($p.crosspost_parent_list[0]? // $p) | .is_gallery == true) then
+        # a crosspost keeps its media in the original post
+        ($p.crosspost_parent_list[0]? // $p) as $o |
+        ($p.url? // "") as $url |
+        ($o.media.reddit_video.fallback_url // $o.secure_media.reddit_video.fallback_url // null) as $rv |
+        ($p.preview.images[0]? // $o.preview.images[0]? // {}) as $img |
+        {url: $img.variants.gif.source.url?, ext: "gif"} as $gif |
+        {url: $img.variants.mp4.source.url?, ext: "mp4"} as $mp4 |
+        {url: $img.source.url?, ext: ($img.source.url? // "" | ext)} as $still |
+        # Reddit keeps its own (silent, up to a minute) copy of RedGifs and similar links
+        ($p.preview.reddit_video_preview.fallback_url // $o.preview.reddit_video_preview.fallback_url // "" | sub("\\?.*$"; "")) as $copy |
+        {url: $copy, ext: "mp4"} as $vid |
+        if ($o.is_video == true) and ($rv != null and $rv != "") then
+            item("reddit_video"; $p.id; ($rv | sub("\\?.*$"; "")); [])
+        elif ($url | test("\\.gifv(\\?.*)?$"; "i")) then
+            item("gifv"; $p.id; ($url | sub("\\.gifv(\\?.*)?$"; ".mp4"; "i")); [$mp4, $gif, $vid])
+        elif ($url | test("\\.(mp4|webm)(\\?.*)?$"; "i")) then
+            item("video"; $p.id; $url; [$mp4, $gif, $vid])
+        elif ($url | test("\\.(jpg|jpeg|png|gif|webp)(\\?.*)?$"; "i")) then
+            # a still must never stand in for a GIF
+            item("image"; $p.id; $url;
+                 [$gif, $mp4] + (if ($url | ext) == "gif" then [$vid] else [$still] end))
+        elif $copy != "" then
+            item("reddit_video"; $p.id; $copy; [])
+        elif ($o.is_gallery == true) then
             # Galleries (and crossposts of them): one item per valid image, taken
             # from the original i.redd.it file named by media_id + mime type
-            ($p.crosspost_parent_list[0]? // $p) as $g |
+            $o as $g |
             $g.gallery_data.items[]? |
             .media_id as $m |
             ($g.media_metadata[$m]? // null) as $md |
             select($md != null and ($md.status // "valid") == "valid") |
             (($md.m // "image/jpg") | sub("^image/"; "") | if . == "jpeg" then "jpg" else . end) as $ext |
-            {kind: "image", id: $p.id, url: ("https://i.redd.it/" + $m + "." + $ext)}
+            item("image"; $p.id; "https://i.redd.it/" + $m + "." + $ext; [])
+        elif ($gif.url // "") != "" then
+            # a page (Giphy, Imgur ...) whose animation Reddit has saved
+            item("image"; $p.id; $gif.url; [$mp4]) + {name: ($p.id + ".gif")}
+        elif ($still.url // "") != "" and
+             ($url | test("^https?://((www|m)\\.)?imgur\\.com/[A-Za-z0-9]+/?$|^https?://i\\.reddituploads\\.com/")) then
+            # a page that holds a single picture
+            item("image"; $p.id; $still.url; []) + {name: ($p.id + "." + $still.ext)}
         else empty end
     ' 2>/dev/null
+}
+
+# Sites of the link posts in a listing (stdin) that _reddit_extract_media cannot
+# download, one per post. Args: the ids it did take.
+_reddit_other_sites() {
+    jq -r --arg ids " $* " '
+        .data.children[].data
+        | select(.is_self != true and (.id as $i | $ids | contains(" " + $i + " ") | not))
+        | .domain // empty | sub("^(www|v[0-9]+|m)\\."; "")' 2>/dev/null
+}
+
+# Save URL $1 as file $2. Gives up when the transfer stalls, and the file only gets its
+# name once complete, so a stopped download is not taken for a finished one later.
+_reddit_save() {
+    local got
+    got="$(curl -sf --connect-timeout 20 --speed-limit 500 --speed-time 45 -w '%{http_code} %{content_type}' \
+            -A "$REDDIT_USER_AGENT" -o "$2.part" "$1" 2>/dev/null)" || got=""
+    # Hosts answer for deleted files with a redirect or a web page
+    if [[ "$got" == 200* && "$got" != *text/html* && -s "$2.part" ]]; then
+        mv -f -- "$2.part" "$2"
+        return
+    fi
+    rm -f -- "$2.part"
+    return 1
 }
 
 # Shared jq filter: classify a post URL into a media item. Expects an object
@@ -458,7 +512,7 @@ _reddit_next_cursor() {
 _reddit_find_video_filename() {
     local video_dir="$1"
     local mpd
-    mpd=$(curl -sf -A "$REDDIT_USER_AGENT" "${video_dir}/DASHPlaylist.mpd" 2>/dev/null) || return 1
+    mpd=$(curl -sf --max-time 30 -A "$REDDIT_USER_AGENT" "${video_dir}/DASHPlaylist.mpd" 2>/dev/null) || return 1
 
     echo "$mpd" | awk '/contentType="video"/{p=1} p{print} /<\/AdaptationSet>/{if(p) exit}' | \
         sed -n 's#.*<BaseURL>\([^<]*\)</BaseURL>.*#\1#p' | tail -1
@@ -481,7 +535,10 @@ _reddit_download_item() {
     [[ "$kind" == "gallery" ]] && return 3
 
     local filename dest
-    if [[ "$kind" == "reddit_video" || "$kind" == "vreddit" ]]; then
+    filename=$(jq -r '.name // empty' <<< "$item")
+    if [[ -n "$filename" ]]; then
+        :
+    elif [[ "$kind" == "reddit_video" || "$kind" == "vreddit" ]]; then
         filename="${id}.mp4"
     else
         filename=$(basename "$url" | sed 's/[?#].*//')
@@ -490,10 +547,15 @@ _reddit_download_item() {
     filename=$(sed -E 's/\.jpeg$/.jpg/I' <<< "$filename")
     dest="$output_dir/$filename"
 
-    if [[ -f "$dest" ]]; then
-        log_verbose "Skipped (exists): $filename"
-        return 2
-    fi
+    # Reddit's saved copies of the same post: "url<US>ext" each
+    local alts=() alt have
+    mapfile -t alts < <(jq -r '.alt[]? | .url + "\u001f" + .ext' <<< "$item")
+    for have in "$dest" "${alts[@]/#*$'\x1f'/${dest%.*}.}"; do
+        if [[ -f "$have" ]]; then
+            log_verbose "Skipped (exists): ${have##*/}"
+            return 2
+        fi
+    done
 
     if [[ "$kind" == "vreddit" ]]; then
         # RSS gives only https://v.redd.it/<id>; pick the stream from the manifest
@@ -502,15 +564,28 @@ _reddit_download_item() {
         if [[ -n "$video_file" ]]; then
             _reddit_download_reddit_video "${url}/${video_file}" "$dest"
         else
-            false
+            # no manifest: try the usual names, best first
+            for video_file in CMAF_1080 CMAF_720 CMAF_480 DASH_1080 DASH_720 DASH_480 DASH_360; do
+                _reddit_save "${url}/${video_file}.mp4" "$dest" && break
+            done
         fi
     elif [[ "$kind" == "reddit_video" ]]; then
         _reddit_download_reddit_video "$url" "$dest"
     else
-        curl -sf -A "$REDDIT_USER_AGENT" -o "$dest" "$url" 2>/dev/null
+        _reddit_save "$url" "$dest"
     fi
 
-    if [[ $? -eq 0 && -s "$dest" ]]; then
+    if [[ $? -ne 0 || ! -s "$dest" ]]; then
+        for alt in "${alts[@]}"; do
+            log_verbose "Original not available, trying Reddit's copy: $url"
+            if _reddit_save "${alt%$'\x1f'*}" "${dest%.*}.${alt##*$'\x1f'}"; then
+                dest="${dest%.*}.${alt##*$'\x1f'}"; filename="${dest##*/}"
+                break
+            fi
+        done
+    fi
+
+    if [[ -s "$dest" ]]; then
         log_verbose "Downloaded: $filename"
         return 0
     else
@@ -529,7 +604,7 @@ _reddit_download_item() {
 _reddit_find_audio_filename() {
     local video_dir="$1"
     local mpd
-    mpd=$(curl -sf -A "$REDDIT_USER_AGENT" "${video_dir}/DASHPlaylist.mpd" 2>/dev/null) || return 1
+    mpd=$(curl -sf --max-time 30 -A "$REDDIT_USER_AGENT" "${video_dir}/DASHPlaylist.mpd" 2>/dev/null) || return 1
 
     echo "$mpd" | awk '/contentType="audio"/{p=1} p{print} /<\/AdaptationSet>/{if(p) exit}' | \
         sed -n 's#.*<BaseURL>\([^<]*\)</BaseURL>.*#\1#p' | tail -1
@@ -547,11 +622,7 @@ _reddit_download_reddit_video() {
     local audio_url="${video_dir}/${audio_filename}"
 
     local tmp_video="${dest}.video.tmp"
-    curl -sf -A "$REDDIT_USER_AGENT" -o "$tmp_video" "$video_url" 2>/dev/null
-    if [[ $? -ne 0 || ! -s "$tmp_video" ]]; then
-        rm -f "$tmp_video"
-        return 1
-    fi
+    _reddit_save "$video_url" "$tmp_video" || return 1
 
     if [[ -z "$audio_filename" ]]; then
         # No audio AdaptationSet in the manifest — silent video/gif
@@ -568,13 +639,14 @@ _reddit_download_reddit_video() {
     fi
 
     local tmp_audio="${dest}.audio.tmp"
-    if curl -sf -A "$REDDIT_USER_AGENT" -o "$tmp_audio" "$audio_url" 2>/dev/null && [[ -s "$tmp_audio" ]]; then
-        if ffmpeg -y -loglevel error -i "$tmp_video" -i "$tmp_audio" -c copy "$dest" </dev/null 2>/dev/null; then
+    if _reddit_save "$audio_url" "$tmp_audio"; then
+        if ffmpeg -y -loglevel error -i "$tmp_video" -i "$tmp_audio" -c copy -f mp4 "$dest.part" </dev/null 2>/dev/null &&
+           mv -f -- "$dest.part" "$dest"; then
             rm -f "$tmp_video" "$tmp_audio"
             return 0
         fi
         # Mux failed (e.g. mismatched codecs) — fall back to video-only
-        rm -f "$tmp_audio" "$dest"
+        rm -f "$tmp_audio" "$dest.part"
     fi
 
     # No audio track (silent video/gif) — keep the video stream as-is
@@ -665,10 +737,16 @@ download_subreddit_images() {
     local skipped=0
     local failed=0
     local galleries=0
-    local after=""
+    local after="" others="" sites=""
 
     while [[ $downloaded -lt $max_images ]]; do
         if ! _reddit_fetch_listing "$subreddit" "$after" "$sort" "$time_window"; then
+            # the API refused or is down: the public feed may still answer
+            if [[ "$feed_format" == json && -z "$after" && "$REDDIT_HTTP_STATUS" =~ ^(401|403|429|5..)$ ]]; then
+                log_warning "Reddit API answered HTTP $REDDIT_HTTP_STATUS, trying the public feed instead"
+                REDDIT_ACCESS_TOKEN=""; feed_format=rss
+                continue
+            fi
             log_error "Failed to fetch r/$subreddit (HTTP ${REDDIT_HTTP_STATUS}): $(_reddit_explain_status "$REDDIT_HTTP_STATUS" "$subreddit")"
             return 1
         fi
@@ -679,6 +757,7 @@ download_subreddit_images() {
             mapfile -t items < <(echo "$response" | _reddit_extract_media_rss)
         else
             mapfile -t items < <(echo "$response" | _reddit_extract_media)
+            others+="$(_reddit_other_sites $(printf '%s\n' "${items[@]}" | jq -r .id 2>/dev/null) <<< "$response")"$'\n'
         fi
 
         # Pagination cursor (also tells us whether this was the last page)
@@ -723,6 +802,9 @@ download_subreddit_images() {
         sleep "$REDDIT_RATE_LIMIT_DELAY"
     done
 
+    # e.g. "youtube.com 81, vimeo.com 1"
+    sites="$(grep . <<< "$others" | sort | uniq -c | sort -rn | head -n 4 | awk '{ printf "%s%s %d", (NR > 1 ? ", " : ""), $2, $1 }')"
+
     echo ""
     if [[ $downloaded -eq 0 && $skipped -eq 0 ]]; then
         # Nothing was saved: say why, and do not leave an empty folder we made
@@ -730,6 +812,7 @@ download_subreddit_images() {
         [[ $galleries -gt 0 ]] && log_info "  $galleries gallery post(s) were skipped; galleries need Reddit API credentials (Reddit > Reddit API Setup)"
         [[ $failed -gt 0 ]] && log_info "  $failed download(s) failed"
         [[ $galleries -eq 0 && $failed -eq 0 ]] && log_info "  No image or video posts were found (text posts and links to other sites are not downloaded)"
+        [[ -n "$sites" ]] && log_info "  Links to sites vmgr does not download from: $sites"
         $made_dir && rmdir "$output_dir" 2>/dev/null
         return 1
     fi
@@ -737,6 +820,7 @@ download_subreddit_images() {
     log_success "Downloaded $downloaded items from r/$subreddit"
     [[ $skipped -gt 0 ]] && log_info "Skipped $skipped (already existed)"
     [[ $galleries -gt 0 ]] && log_warning "Skipped $galleries gallery post(s) — galleries need Reddit API credentials (Reddit > Reddit API Setup)"
+    [[ -n "$sites" ]] && log_info "Not downloaded, links to other sites: $sites"
     [[ $failed -gt 0 ]] && log_warning "$failed downloads failed"
     return 0
 }

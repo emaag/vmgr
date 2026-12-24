@@ -872,7 +872,9 @@ parse_arguments() {
         plan-apply)
             start_operation "Apply Plan"
             plan_apply "$directory"
+            plan_rc=$?
             end_operation
+            exit $plan_rc
             ;;
         music)
             start_operation "Organize Music"
@@ -1007,17 +1009,18 @@ main() {
     # Initialize logging
     init_logging
 
+    # Load the default profile, if one has been saved, before the arguments: commands
+    # run while arguments are parsed, and flags must win over saved settings
+    local _default_cfg="${CONFIG_FILE%.conf}-default.conf"
+    if [[ -f "$_default_cfg" ]]; then
+        load_config "default" >/dev/null
+    fi
+
     # Parse arguments
     if [[ $# -eq 0 ]]; then
         INTERACTIVE=true
     else
         parse_arguments "$@"
-    fi
-
-    # Silently load default profile if one has been saved
-    local _default_cfg="${CONFIG_FILE%.conf}-default.conf"
-    if [[ -f "$_default_cfg" ]]; then
-        load_config "default"
     fi
 
     # Launch interactive menu if needed

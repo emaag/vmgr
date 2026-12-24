@@ -47,7 +47,8 @@ def read_until(marker, deadline):
     """Read until `marker` shows up (the browser exited) or `deadline` seconds pass."""
     out = b''
     end = time.time() + deadline
-    while time.time() < end and marker not in out:
+    # the rest of the marker's line may come in a later chunk
+    while time.time() < end and b'\n' not in out.partition(marker)[2]:
         if select.select([fd], [], [], 0.2)[0]:
             try:
                 chunk = os.read(fd, 65536)
@@ -139,5 +140,33 @@ test_pty_tip_shown_in_empty_start_folder() {
     without_tip="$(DRV_TIP=1 _drive "$TEST_TMPDIR/root" ' ')"
     assert_equals "1" "$(( with_tip > 0 ? 1 : 0 ))" "browser: empty start folder shows the tip"
     assert_equals "0" "$without_tip" "browser: no tip when there is something to browse"
+    _teardown
+}
+
+test_pty_typed_path_is_visible() {
+    _setup
+    cat > "$TEST_TMPDIR/typed.py" <<'PY'
+import os,pty,select,sys,time,re
+lib,start,typed=sys.argv[1:4]
+s=f'export LOG_FILE=/dev/null LOG_DIR=/dev/null; for f in core platform utils theme browser; do source {lib}/$f.sh >/dev/null 2>&1; done; BROWSER_RECENT_FILE=/dev/null; browse_directory "{start}"; echo "RESULT T=$TARGET_FOLDER END"'
+pid,fd=pty.fork()
+if pid==0:
+    os.environ['TERM']='xterm'; os.execvp('bash',['bash','-c',s])
+def rd(first,q=.4):
+    o=b'';w=first
+    while select.select([fd],[],[],w)[0]:
+        try:c=os.read(fd,65536)
+        except OSError:break
+        if not c:break
+        o+=c;w=q
+    return o.decode(errors='replace')
+rd(20); os.write(fd,b't'); p=rd(3); os.write(fd,typed.encode()); shown=rd(2)
+os.write(fd,b'\r'); rd(3); os.write(fd,b'\x1b[B'); rd(1); os.write(fd,b's'); end=rd(5)
+m=re.search(r'RESULT T=(.*) END',end)
+print(f"{int(start in p)}|{int(typed in shown)}|{m.group(1) if m else 'NORESULT'}")
+PY
+    assert_equals "1|1|$TEST_TMPDIR/root/alpha" \
+        "$(python3 "$TEST_TMPDIR/typed.py" "$LIB_DIR" "$TEST_TMPDIR/root" alpha 2>/dev/null)" \
+        "browser: T shows the current path and what is typed, then goes there"
     _teardown
 }
