@@ -180,12 +180,17 @@ plan_video_flatten() {
 # exists counts as done; if the drive drops partway the run stops and says how
 # many remain; run it again to continue.
 # Args: $1 - plan file, $2 - source root override (optional), $3 - dest root override (optional)
+# Returns: 0 every move is done, 1 a move failed (worth retrying), 2 drive offline or
+# dropped, 3 a move is impossible as planned (target name taken, or the file is gone)
 plan_apply() {
     local planfile="$1" root="${2:-}" dest_root="${3:-}"
     [[ -f "$planfile" ]] || { log_error "Plan file not found: $planfile"; return 1; }
     [[ -n "$root" ]] || root="$(sed -n 's/^# source-root: //p' "$planfile" | head -n 1)"
+    # --music-dest only redirects music plans, never video renames or flattening
+    if [[ -z "$dest_root" && -n "${MUSIC_DEST:-}" ]] && grep -q '^# type: music$' "$planfile"; then
+        dest_root="$MUSIC_DEST"
+    fi
     [[ -n "$dest_root" ]] || dest_root="$(sed -n 's/^# dest-root: //p' "$planfile" | head -n 1)"
-    [[ -n "${MUSIC_DEST:-}" ]] && dest_root="$MUSIC_DEST"
     root="${root%/}"; dest_root="${dest_root%/}"
     if ! _plan_drive_online "$root"; then
         log_error "The drive is not connected (or $root is empty or not answering). Reconnect it and run this again."
@@ -239,9 +244,9 @@ plan_apply() {
         echo -e "${COLOR_RED}The drive dropped partway.${COLOR_RESET} $left move(s) not attempted. Reconnect and run the same command again to resume."
         return 2
     fi
-    if (( moved + done_already + missing + conflict + failed == total )) && (( failed == 0 && missing == 0 && conflict == 0 )); then
-        echo -e "${COLOR_GREEN}Plan complete.${COLOR_RESET}"
-    fi
+    (( failed > 0 )) && return 1
+    (( missing > 0 || conflict > 0 )) && return 3
+    [[ "$DRY_RUN" == true ]] || echo -e "${COLOR_GREEN}Plan complete.${COLOR_RESET}"
     return 0
 }
 

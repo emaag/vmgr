@@ -150,6 +150,7 @@ ui_item() {
         back)   chip="$UI_CHIP_BACK" ;;
         *)      chip="$UI_CHIP" ;;
     esac
+    [[ -n "${UI_BUFFERED:-}" ]] && printf '\x1e%s\x1f' "$key"     # see ui_draw
     if [[ -n "$chip" ]]; then
         printf '  %s %s %s  ' "$chip" "$key" "$COLOR_RESET"
     else
@@ -192,8 +193,12 @@ ui_hint_line() {
 
 # ui_prompt [TEXT]: the line shown before a single keypress is read.
 ui_prompt() {
-    printf '\n  %s%s%s %s %s(press a key)%s ' \
-        "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "${1:-Select option}" "$UI_DIM" "$COLOR_RESET"
+    local how="press a key"
+    if [[ -n "${UI_BUFFERED:-}" ]]; then
+        if (( _VM_ASCII )); then how="arrows + Enter, or press a key"; else how="↑↓ Enter, or press a key"; fi
+    fi
+    printf '\n  %s%s%s %s %s(%s)%s ' \
+        "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "${1:-Select option}" "$UI_DIM" "$how" "$COLOR_RESET"
 }
 
 # ── Progress and results ─────────────────────────────────────────────────────
@@ -328,37 +333,173 @@ ui_summary_card() {
 
 # ── Input ────────────────────────────────────────────────────────────────────
 
-# ui_read_choice VAR: read one keypress into VAR, without waiting for Enter.
-#   - Esc becomes "ESC"; Enter and arrow/function keys are ignored.
-#   - Falls back to reading a whole line when stdin is not a terminal.
-#   - Returns 1 on end of input, so callers can stop instead of spinning.
+# ── Menus with a movable highlight ───────────────────────────────────────────
+# ui_draw captures what a menu function prints, one array entry per screen line.
+# ui_item marks its line with its key while UI_BUFFERED is set, which is how the lines
+# that can be highlighted are found. ui_read_choice then moves the highlight.
+UI_M_ACTIVE=0            # 1 between ui_draw and the choice
+UI_M_FUNC=""             # the menu on screen
+UI_M_LINES=(); UI_M_KEYS=()
+UI_M_SEL=-1; UI_M_TOP=0; UI_M_ROWS=0
+declare -gA UI_MENU_LAST=()   # menu function -> key of the item last used there
+
+# Put line $1 in $2, highlighted when it is the selected one.
+_ui_menu_line() {
+    local text="${UI_M_LINES[$1]}" re=$'\033''\[[0-9;]*m'
+    if (( $1 == UI_M_SEL )); then
+        while [[ "$text" =~ $re ]]; do text="${text/"${BASH_REMATCH[0]}"/}"; done
+        printf -v text '%-*s' "$UI_W" "$UI_PROMPT ${text:2}"
+        text="${UI_CHIP}${text}${COLOR_RESET}"
+    fi
+    printf -v "$2" '%s' "$text"
+}
+
+# Scroll so the selected line shows (menus taller than the terminal). The last line,
+# the prompt, always stays on screen.
+_ui_menu_scroll() {
+    local body=$(( ${#UI_M_LINES[@]} - 1 )) avail=$(( UI_M_ROWS - 1 )) i first=-1 last=-1
+    if (( body <= avail || UI_M_SEL < 0 )); then UI_M_TOP=0; return; fi
+    for i in "${!UI_M_KEYS[@]}"; do (( first < 0 )) && first=$i; last=$i; done
+    if (( UI_M_SEL == first )); then UI_M_TOP=0
+    elif (( UI_M_SEL <= UI_M_TOP )); then UI_M_TOP=$(( UI_M_SEL - 1 ))
+    elif (( UI_M_SEL == last )); then UI_M_TOP=$(( body - avail ))
+    fi
+    (( UI_M_SEL > UI_M_TOP + avail - 2 )) && UI_M_TOP=$(( UI_M_SEL - avail + 2 ))
+    (( UI_M_TOP > body - avail )) && UI_M_TOP=$(( body - avail ))
+    (( UI_M_TOP < 0 )) && UI_M_TOP=0
+    return 0
+}
+
+_ui_menu_paint() {
+    local out="" line i body=$(( ${#UI_M_LINES[@]} - 1 )) end
+    end=$(( UI_M_TOP + UI_M_ROWS - 1 ))
+    (( end > body )) && end=$body
+    for (( i = UI_M_TOP; i < end; i++ )); do
+        _ui_menu_line "$i" line
+        out+="$line"$'\033[K\n'
+    done
+    out+="${UI_M_LINES[$body]}"
+    (( end < body )) && out+="${UI_DIM}(more below)${COLOR_RESET} "
+    # no line wrapping meanwhile: one entry must stay one row
+    printf '\033[?7l\033[H%s\033[J\033[?7h' "$out"
+}
+
+# Move the highlight to line $1, repainting only what changed.
+_ui_menu_move() {
+    local old=$UI_M_SEL top=$UI_M_TOP was now
+    (( $1 == old )) && return 0
+    UI_M_SEL=$1
+    _ui_menu_scroll
+    if (( UI_M_TOP != top )); then _ui_menu_paint; return; fi
+    _ui_menu_line "$old" was
+    _ui_menu_line "$UI_M_SEL" now
+    printf '\0337\033[?7l\033[%d;1H%s\033[K\033[%d;1H%s\033[K\033[?7h\0338' \
+        $(( old - top + 1 )) "$was" $(( UI_M_SEL - top + 1 )) "$now"
+}
+
+# ui_draw FUNCTION [KEY]: draw a menu in one write over the old one (clearing first and
+# printing line by line makes the screen blink). The highlight starts on the item last
+# used in this menu, else on KEY, else on the first item.
+ui_draw() {
+    UI_M_ACTIVE=0
+    if [[ ! -t 1 || "${TERM:-dumb}" == dumb ]]; then "$1"; return; fi
+    local frame rows=0 cols=0 i want line
+    read -r rows cols < <(stty size 2>/dev/null)
+    (( ${cols:-0} > 0 )) || cols="$(tput cols 2>/dev/null || echo 80)"
+    (( ${rows:-0} > 0 )) || rows=1000           # size unknown: never scroll
+    # the x keeps trailing newlines, which $( ) would drop
+    frame="$(COLUMNS=$cols; UI_BUFFERED=1; "$1"; printf x)"
+    COLUMNS=$cols _ui_measure
+    mapfile -t UI_M_LINES <<< "${frame%x}"
+    UI_M_KEYS=(); UI_M_SEL=-1; UI_M_TOP=0; UI_M_ROWS=$rows; UI_M_FUNC="$1"
+    want="${UI_MENU_LAST[$1]:-${2:-}}"
+    for i in "${!UI_M_LINES[@]}"; do
+        line="${UI_M_LINES[$i]}"
+        [[ "$line" == $'\x1e'*$'\x1f'* ]] || continue
+        line="${line#$'\x1e'}"
+        UI_M_KEYS[$i]="${line%%$'\x1f'*}"
+        UI_M_LINES[$i]="${line#*$'\x1f'}"
+        if (( UI_M_SEL < 0 )) || [[ -n "$want" && "${UI_M_KEYS[$i],,}" == "${want,,}" ]]; then UI_M_SEL=$i; fi
+    done
+    (( UI_M_SEL >= 0 )) && UI_M_ACTIVE=1
+    _ui_menu_scroll
+    _ui_menu_paint
+}
+
+# ui_read_choice VAR: read one choice into VAR, without waiting for Enter. After
+# ui_draw the arrows, Home and End move the highlight, Enter, Right and Space choose
+# the highlighted item (VAR gets its key) and Left goes back like Esc. Item keys always
+# work directly. Esc gives "ESC". When stdin is not a terminal a whole line is read,
+# so scripts and tests can pipe choices in. Returns 1 at end of input.
 ui_read_choice() {
-    local _k _c
+    local _k _c _seq _i _n _nav=$UI_M_ACTIVE
+    UI_M_ACTIVE=0
     if [[ ! -t 0 ]]; then
         IFS= read -r _k || return 1
         printf -v "$1" '%s' "$_k"
         return 0
     fi
+    local -a _items=("${!UI_M_KEYS[@]}")
     while true; do
         IFS= read -rsn1 _k || return 1
         case "$_k" in
             $'\033')
                 IFS= read -rsn1 -t 0.05 _c || { _k=ESC; break; }
-                # Swallow the rest of an arrow/function-key sequence
-                if [[ "$_c" == '[' || "$_c" == 'O' ]]; then
-                    while IFS= read -rsn1 -t 0.05 _c; do
-                        [[ "$_c" == [A-Za-z~] ]] && break
-                    done
-                fi
+                [[ "$_c" == '[' || "$_c" == 'O' ]] || continue
+                _seq=""
+                while IFS= read -rsn1 -t 0.05 _c; do
+                    _seq+="$_c"
+                    [[ "$_c" == [A-Za-z~] ]] && break
+                done
+                (( _nav )) || continue
+                _n=${#_items[@]}
+                for (( _i = 0; _i < _n; _i++ )); do (( _items[_i] == UI_M_SEL )) && break; done
+                case "$_seq" in
+                    A) _ui_menu_move "${_items[$(( (_i + _n - 1) % _n ))]}" ;;
+                    B) _ui_menu_move "${_items[$(( (_i + 1) % _n ))]}" ;;
+                    H|1~|7~|5~) _ui_menu_move "${_items[0]}" ;;
+                    F|4~|8~|6~) _ui_menu_move "${_items[$(( _n - 1 ))]}" ;;
+                    C) _k="${UI_M_KEYS[$UI_M_SEL],,}"; break ;;
+                    D) _k=ESC; break ;;
+                esac
                 continue
                 ;;
-            '') continue ;;
+            ''|' ')
+                (( _nav )) || { [[ -z "$_k" ]] && continue; break; }
+                _k="${UI_M_KEYS[$UI_M_SEL],,}"; break
+                ;;
             *) break ;;
         esac
     done
+    if (( _nav )); then
+        for _i in "${_items[@]}"; do
+            [[ "${UI_M_KEYS[$_i],,}" == "${_k,,}" ]] && UI_MENU_LAST[$UI_M_FUNC]="$_k"
+        done
+    fi
     [[ "$_k" == ESC ]] || printf '%s' "$_k"
     printf '\n'
     printf -v "$1" '%s' "$_k"
+}
+
+# ui_pick VAR FUNCTION [KEY]: draw a one-off picker and read the choice.
+ui_pick() {
+    unset "UI_MENU_LAST[$2]"
+    ui_draw "$2" "${3:-}"
+    ui_read_choice "$1"
+}
+
+# ui_flash [SECONDS]: leave a message up for a moment, but stop as soon as a key is
+# pressed. The key is not consumed, so it still does what it should.
+ui_flash() {
+    local i saved
+    saved="$(stty -g 2>/dev/null)" || saved=""
+    [[ -n "$saved" ]] && stty -icanon -echo min 1 time 0 2>/dev/null
+    for (( i = 0; i < ${1:-1} * 20; i++ )); do
+        IFS= read -rs -t 0 && break
+        sleep 0.05
+    done
+    [[ -n "$saved" ]] && stty "$saved" 2>/dev/null
+    return 0
 }
 
 # ui_ask VAR TEXT: prompt for a line of text into the variable named VAR.

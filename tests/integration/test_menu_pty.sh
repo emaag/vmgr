@@ -18,6 +18,9 @@ if pid == 0:
     os.environ['COLUMNS'] = '100'
     if os.environ.get('DRV_PATH'):
         os.environ['PATH'] = os.environ['DRV_PATH'] + ':' + os.environ['PATH']
+    if os.environ.get('DRV_ROWS'):
+        import fcntl, struct, termios
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', int(os.environ['DRV_ROWS']), 100, 0, 0))
     os.execvp('bash', ['bash', script, '-i'])
 
 def drain(first_wait, quiet):
@@ -85,7 +88,7 @@ test_pty_menu_esc_goes_back() {
 
 test_pty_menu_arrows_ignored() {
     _setup
-    assert_equals "0|0|1|0|0|0" "$(_drive '\x1b[A\x1b[B')" "menu: arrow keys are ignored"
+    assert_equals "0|0|1|0|0|0" "$(_drive '\x1b[A\x1b[B')" "menu: moving the highlight stays in the menu"
     _teardown
 }
 
@@ -222,5 +225,37 @@ test_pty_rename_options_menu() {
     assert_equals "1" "$(cut -d'|' -f1 <<< "$out" | sed 's/^[1-9][0-9]*$/1/')" "rename options: menu opens from File Operations"
     assert_matches '^[1-9][0-9]*$' "$(cut -d'|' -f2 <<< "$out")" "rename options: date format shown after choosing it"
     assert_matches '^[1-9][0-9]*$' "$(cut -d'|' -f3 <<< "$out")" "rename options: example shows the tidied, re-dated name"
+    _teardown
+}
+
+test_pty_menu_redraws_without_blanking() {
+    _setup
+    # Main menu, File Operations, toggle dry run: raw output must hold no screen clear
+    # after the first paint, and the toggle must show
+    sed -i.bak "s/^text = .*/raw = log[log.find('MAIN MENU'):]; print(raw.count('\\\\x1b[2J'), int('Dry run ON' in raw)); sys.exit(0)/" "$TEST_TMPDIR/drive.py"
+    assert_equals "0 1" "$(_drive '1d')" "menu: repaints in place, no blank screen between keys"
+    _teardown
+}
+
+test_pty_menu_arrows_choose() {
+    _setup
+    assert_equals "1|0|1|0|0|0" "$(_drive '\r')" "menu: Enter opens the highlighted item (the first)"
+    assert_equals "0|1|1|0|0|0" "$(_drive '\x1b[B\x1b[B\x1b[B\x1b[B\x1b[C')" "menu: Down four times and Right opens the fifth"
+    assert_equals "1|0|2|0|0|0" "$(_drive '\r\x1b[D')" "menu: Left goes back"
+    assert_equals "0|0|1|1|0|1" "$(_drive '\x1b[A\r')" "menu: Up from the first item wraps to the last (Quit)"
+    _teardown
+}
+
+test_pty_menu_keeps_its_place() {
+    _setup
+    # open Utilities by key, go back, Enter opens it again
+    assert_equals "0|2|2|0|0|0" "$(_drive '5\x1b[D\r')" "menu: the highlight stays on the item last used"
+    _teardown
+}
+
+test_pty_menu_taller_than_the_terminal() {
+    _setup
+    assert_equals "1|0" "$(DRV_ROWS=12 DRV_FIND='(more below),Quit' _drive '')" "menu: a short terminal says there is more"
+    assert_equals "1" "$(DRV_ROWS=12 DRV_FIND='Quit' _drive '\x1b[A')" "menu: and scrolls to it"
     _teardown
 }

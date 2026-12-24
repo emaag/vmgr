@@ -528,3 +528,58 @@ test_batch_with_no_valid_names_fails() {
     assert_contains "No valid subreddit names" "$out" "batch: says why"
     _dl_teardown
 }
+
+test_extract_media_uses_reddits_copy_of_an_embed() {
+    local j='{"data":{"children":[
+      {"data":{"id":"rg1","url":"https://www.redgifs.com/watch/x","domain":"redgifs.com","preview":{"reddit_video_preview":{"fallback_url":"https://v.redd.it/abc/CMAF_720.mp4?source=fallback"}}}},
+      {"data":{"id":"q1","url":"https://preview.redd.it/a.jpg?width=640","domain":"preview.redd.it"}},
+      {"data":{"id":"xp","url":"https://v.redd.it/zz","domain":"v.redd.it","is_video":false,"crosspost_parent_list":[{"is_video":true,"secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/zz/CMAF_480.mp4"}}}]}},
+      {"data":{"id":"yt","url":"https://www.youtube.com/watch?v=1","domain":"www.youtube.com"}},
+      {"data":{"id":"tx","url":"https://reddit.com/x","domain":"self.x","is_self":true}}]}}'
+    local out; out="$(_reddit_extract_media <<< "$j")"
+    assert_contains '{"kind":"reddit_video","id":"rg1","url":"https://v.redd.it/abc/CMAF_720.mp4"}' "$out" "extract: RedGifs link uses Reddit's copy"
+    assert_contains '"id":"q1"' "$out" "extract: image link with a query string"
+    assert_contains 'https://v.redd.it/zz/CMAF_480.mp4' "$out" "extract: crossposted Reddit video"
+    assert_equals "youtube.com" "$(_reddit_other_sites rg1 q1 xp <<< "$j")" "other sites: names what was left out, not text posts"
+}
+
+test_reddit_save_leaves_no_partial_file() {
+    local d rc=0; d="$(mktemp -d)"
+    ( # subshell: other tests have their own curl stand-in
+        curl() { local p="" a; for a in "$@"; do [[ "$p" == -o ]] && echo half > "$a"; p="$a"; done; return 28; }
+        _reddit_save https://x/y.jpg "$d/y.jpg"
+    ) || rc=$?
+    assert_equals "1" "$rc" "save: a stalled download fails"
+    assert_equals "0" "$(ls "$d" | wc -l | tr -d ' ')" "save: and leaves nothing behind"
+    rm -rf "$d"
+}
+
+test_extract_media_gifs_and_saved_copies() {
+    local pv='"preview":{"images":[{"source":{"url":"https://e/s.png?s=1"},"variants":{"gif":{"source":{"url":"https://e/g.gif?s=1"}},"mp4":{"source":{"url":"https://e/g.gif?format=mp4"}}}}]}'
+    local still='"preview":{"images":[{"source":{"url":"https://e/s.png?s=1"}}]}'
+    local j='{"data":{"children":[
+      {"data":{"id":"g1","url":"https://i.redd.it/a.gif",'"$pv"'}},
+      {"data":{"id":"g2","url":"https://i.imgur.com/b.gifv",'"$pv"'}},
+      {"data":{"id":"g3","url":"https://giphy.com/gifs/c",'"$pv"'}},
+      {"data":{"id":"g4","url":"https://i.imgur.com/d.gif",'"$still"'}},
+      {"data":{"id":"p1","url":"https://imgur.com/AbC12",'"$still"'}},
+      {"data":{"id":"yt","url":"https://youtu.be/x",'"$still"'}}]}}'
+    local out; out="$(_reddit_extract_media <<< "$j" | jq -r '[.id, .url, (.name // "-"), ([.alt[]?.ext] | join(","))] | join(" ")')"
+    assert_equals "g1 https://i.redd.it/a.gif - gif,mp4
+g2 https://i.imgur.com/b.mp4 - mp4,gif
+g3 https://e/g.gif?s=1 g3.gif mp4
+g4 https://i.imgur.com/d.gif - 
+p1 https://e/s.png?s=1 p1.png " "$out" "extract: GIFs with Reddit's copies; no still for a GIF or a video link"
+}
+
+test_download_falls_back_to_reddits_copy() {
+    local d out; d="$(mktemp -d)"
+    out="$( # subshell: other tests have their own curl stand-in
+        curl() { local p="" a f="" u=""; for a in "$@"; do [[ "$p" == -o ]] && f="$a"; p="$a"; u="$a"; done
+                 echo data > "$f"; if [[ "$u" == *gone* ]]; then printf '302 text/html'; else printf '200 image/gif'; fi; }
+        i='{"kind":"gifv","id":"x","url":"https://h/gone.mp4","alt":[{"url":"https://e/gone2","ext":"mp4"},{"url":"https://e/ok","ext":"gif"}]}'
+        _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"
+        _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"; ls "$d" )"
+    assert_equals $'0\n2\ngone.gif' "$out" "download: dead original falls back, is named by type, and is not fetched twice"
+    rm -rf "$d"
+}

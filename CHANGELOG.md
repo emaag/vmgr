@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before.
+- Smoother navigation: menus repaint in one step instead of blanking the screen, the folder browser moves the highlight at once and reads the preview when the keys pause, and an "Invalid option" message no longer holds up the next key.
+
+### Fixed
+- `auto --dry-run` no longer files a waiting plan as done. A plan whose moves are impossible (name taken, file gone) goes to `plans/blocked` and `auto` exits 1, instead of being called complete.
+- `--music-dest` redirects only music plans; a rename or flatten plan used to end up in the music folder.
+- `plan-apply` exits 0 when everything is done, 1 when a move failed, 2 when the drive is offline and 3 when a move is impossible.
+- Undo keeps its record when some files could not be restored, so it can be run again, and handles names containing `|`. A dry-run undo creates no folders.
+- The saved default profile now applies to commands too, and flags such as `--dry-run` win over it. Quotes in saved settings are kept; a damaged profile is refused.
+- Typing a path in the folder browser (`T`) shows the text as you type.
+- Reddit downloader: RedGifs and similar links are downloaded from Reddit's own copy (silent, up to a minute; needs the API login) instead of being skipped, as are crossposted videos and image links with a query string. GIFs come from the original, else from Reddit's saved GIF or MP4, and dead pictures from Reddit's saved picture; Giphy and single-image Imgur pages work too. If the API refuses, the public feed is tried. Posts linking to other sites are counted by site. A stalled download gives up, a stopped one leaves no broken file, and `~` works in the output folder.
+- Check Cover Art offers to create the covers it finds missing, and its summary shows how many were checked, missing and created instead of "Nothing to report".
+- Cover fetching stops completely when ThePornDB refuses or limits requests.
+
 ### Added
 - **`--fetch-covers`** (covers): looks each folder name up on ThePornDB and saves the front cover as `folder.jpg` and the back as `2.jpg`, including a missing back beside an existing front. Needs your own API token in `~/.config/vmgr/tpdb_token`; folder names are sent to ThePornDB as search terms. Only an exact title match is used; several matches are skipped (a year in the folder name narrows them), no match falls back to a video frame, and existing files are never overwritten. In the Cover Art menu `F` turns it on or off (on by default once a token is saved).
 - **`vmgr auto <dir>`**: the whole offline pipeline unattended, for cron or a timer. It finishes any plan an earlier run left pending, waits for the drive (`--wait`), catalogs, plans and applies each task in `--tasks` (`music`, `rename`, `flatten`), resumes after a drop (`--attempts`) and catalogs again. Exit 0 = done, 2 = drive offline or work pending. A lock keeps runs from overlapping; plans move from `plans/pending` to `plans/done` when they finish; `--dry-run` writes the plans and applies nothing.

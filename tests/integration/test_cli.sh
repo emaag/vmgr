@@ -159,3 +159,24 @@ test_rename_pattern_option_on_the_command_line() {
     assert_contains "Invalid rename pattern" "$OUT" "cli: the bad pattern is named"
     _teardown
 }
+
+test_plan_apply_offline_exit_code() {
+    _setup
+    printf '# source-root: %s\n# dest-root: %s\na.mp4\tb.mp4\n' "$TEST_TMPDIR/gone" "$TEST_TMPDIR/gone" > "$TEST_TMPDIR/x.plan"
+    _vmgr plan-apply "$TEST_TMPDIR/x.plan"
+    assert_equals "2" "$RC" "cli: plan-apply exits 2 when the drive is offline"
+    _teardown
+}
+
+test_default_profile_applies_and_flags_win() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/.video-manager-logs"
+    touch "$TEST_TMPDIR/m/studio one.mp4"
+    echo 'DRY_RUN=true' > "$TEST_TMPDIR/.video-manager-config-default.conf"
+    _vmgr rename "$TEST_TMPDIR/m"
+    assert_file_exists "$TEST_TMPDIR/m/studio one.mp4" "cli: saved dry run applies to commands"
+    echo 'DRY_RUN=false' > "$TEST_TMPDIR/.video-manager-config-default.conf"
+    _vmgr --dry-run rename "$TEST_TMPDIR/m"
+    assert_file_exists "$TEST_TMPDIR/m/studio one.mp4" "cli: --dry-run wins over the saved profile"
+    _teardown
+}

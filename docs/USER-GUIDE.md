@@ -456,6 +456,7 @@ The same actions are in the main menu under **M, Music & Offline Plans**.
 ```
 
 **Using the menus**
+- Move the highlight with `↑` `↓` (`Home`/`End` jump) and open it with `Enter` or `→`; `←` goes back.
 - Press a single key to choose: no Enter needed. `Esc` goes back one level (it does nothing on the main menu).
 - The header always shows whether **Dry run** is on and which folder is currently selected.
 - Colors and box drawing adapt to your terminal. Set `NO_COLOR=1` (or use `TERM=dumb`) for plain output with
@@ -702,6 +703,11 @@ The subreddit can be given as `EarthPorn`, `r/EarthPorn`, `/r/EarthPorn/` or a p
 videos are stored as separate video and audio streams, so install `ffmpeg` to have them merged; without
 it they are saved without sound. Files that already exist are skipped. Requires `curl` and `jq`.
 
+With API credentials it also uses the copies Reddit keeps: RedGifs links are saved from Reddit's copy (no
+sound, up to about a minute; older posts often have none), Giphy and single-image Imgur pages work, and when
+an original GIF or picture is gone, Reddit's saved version is used. Links to other sites, such as YouTube, are
+not downloaded; the summary counts them by site.
+
 **With or without API credentials**
 
 | | With credentials | Without credentials |
@@ -710,6 +716,7 @@ it they are saved without sound. Files that already exist are skipped. Requires 
 | Speed | Normal | About one request per minute (Reddit rate limits it; the downloader waits and retries) |
 | Galleries | All images downloaded | **Skipped** (the feed does not list a gallery's images); a summary tells you how many |
 | Images / videos | Yes | Yes |
+| RedGifs links, saved copies of deleted files | Yes, where Reddit has a copy | No |
 
 **Setting up the API (guided).** Reddit menu **[2] Reddit API Setup**, or `vmgr reddit-setup`:
 
