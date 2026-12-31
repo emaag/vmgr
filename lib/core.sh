@@ -68,7 +68,7 @@ else
     readonly SYMBOL_BULLET="•"
     readonly SYMBOL_STAR="★"
     readonly SYMBOL_WARN="⚠"
-    readonly SYMBOL_INFO="ℹ"
+    readonly SYMBOL_INFO="i"
     readonly SYMBOL_FOLDER="📁"
     readonly SYMBOL_FILE="📄"
     readonly SYMBOL_VIDEO="🎬"

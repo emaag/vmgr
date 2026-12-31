@@ -87,10 +87,14 @@ fix_punctuation() {
 
     command -v perl &>/dev/null || { rm -f "$tmp"; log_warning "Punctuation fix needs perl"; return 1; }
 
+    # $start: the next text line begins a sentence. A line that merely continues
+    # the previous one (wrapped text, or a sentence split over cues) stays lowercase.
     perl -pe '
+        BEGIN { $start = 1 }
         next if /^WEBVTT/ || /-->/ || /^\d+\s*$/ || /^\s*$/;
         s/(?<![\w\x27])i(?![\w\x27])/I/g;
-        s/^([a-z])/\U$1/;
+        s/^([a-z])/\U$1/ if $start;
+        $start = (/[.!?]["\x27)\]]*\s*$/ && !/\.\.["\x27)\]]*\s*$/) ? 1 : 0;
     ' "$subtitle_file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] || { rm -f "$tmp"; log_warning "Punctuation fix failed"; return 1; }
 
     cat "$tmp" > "$subtitle_file"
@@ -240,6 +244,45 @@ _tidy_subtitle_timing() {
     ' < "$file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] && cat "$tmp" > "$file"
     rm -f "$tmp"
     return 0
+}
+
+# Describe how much of the video the subtitles cover, so a short file over a long
+# video can be told apart from a failed run. Prints e.g.
+#   4 cues, 0:02 to 0:15 of 21:30
+#   No clear speech in 0:15 to 21:30
+# The second line names the longest stretch without cues, and only appears when it
+# is at least 2 minutes and half the video. SRT/VTT only; prints nothing when the
+# length is unknown. Args: subtitle_file format video_file
+_subtitle_coverage() {
+    local file="$1" format="$2" dur
+    [[ "$format" == srt || "$format" == vtt ]] && [[ -f "$file" ]] || return 0
+    command -v ffprobe &>/dev/null || return 0
+    dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$3" 2>/dev/null | head -n1)"
+    dur="${dur%%.*}"
+    [[ "$dur" =~ ^[0-9]+$ ]] && (( dur > 0 )) || return 0
+    LC_ALL=C awk -v dur="$dur" '
+        function secs(t,  p, n) {
+            sub(/[,.].*/, "", t); n = split(t, p, ":")
+            return n == 3 ? p[1] * 3600 + p[2] * 60 + p[3] : p[1] * 60 + p[2]
+        }
+        function clock(s) {
+            return s >= 3600 ? sprintf("%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60) \
+                             : sprintf("%d:%02d", s / 60, s % 60)
+        }
+        function gap(from, to) { if (to - from > glen) { glen = to - from; gs = from; ge = to } }
+        $2 == "-->" {
+            s = secs($1); e = secs($3)
+            if (!n++) first = s
+            gap(last + 0, s)
+            if (e > last) last = e
+        }
+        END {
+            if (!n) exit
+            gap(last, dur)
+            printf "%d cue%s, %s to %s of %s\n", n, n == 1 ? "" : "s", clock(first), clock(last), clock(dur)
+            if (glen >= 120 && glen * 2 >= dur) printf "No clear speech in %s to %s\n", clock(gs), clock(ge)
+        }
+    ' "$file"
 }
 
 # Pick a model by video length for --model auto: shorter videos get a bigger model.
@@ -714,6 +757,10 @@ _generate_single_subtitle() {
         elapsed_str="${elapsed}s"
     fi
     log_success "Generated: $(basename "$subtitle_file")  ${COLOR_WHITE}(${elapsed_str})${COLOR_RESET}"
+    local cover_line
+    while IFS= read -r cover_line; do
+        log_info "$cover_line"
+    done < <(_subtitle_coverage "$subtitle_file" "$format" "$video_file")
     return 0
 }
 

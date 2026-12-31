@@ -375,13 +375,14 @@ ui_progress_clear() {
 #   ▶ name.mp4  [3/10]  ETA 2m5s
 #     ████████░░░░░░░░░░░░  20%   model base · cpu · srt
 # INDEX is the item being started, so the bar shows the items finished before it.
+# A single item gets no bar: it would sit at 0% for the whole run.
 ui_file_header() {
     local name="$1" idx="${2:-0}" total="${3:-0}" eta="${4:-}" info="${5:-}"
     local counter="" etatxt="" width=20 filled pct bar_on bar_off
     (( total > 0 )) && counter="  ${UI_TITLE}[${idx}/${total}]${COLOR_RESET}"
     [[ -n "$eta" ]] && etatxt="  ${UI_DIM}ETA ${COLOR_RESET}${UI_ACCENT}${eta}${COLOR_RESET}"
     printf '\n  %s%s%s %s%s%s%s%s\n' "$UI_ACCENT" "$UI_PLAY" "$COLOR_RESET" "$COLOR_BOLD" "$name" "$COLOR_RESET" "$counter" "$etatxt"
-    if (( total > 0 )); then
+    if (( total > 1 )); then
         pct=$(( (idx - 1) * 100 / total ))
         (( pct < 0 )) && pct=0
         filled=$(( pct * width / 100 ))

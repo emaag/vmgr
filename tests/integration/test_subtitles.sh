@@ -116,6 +116,35 @@ test_subtitles_fix_punctuation_only_touches_text() {
     _teardown
 }
 
+test_subtitles_fix_punctuation_keeps_wrapped_lines_lowercase() {
+    _setup
+    printf '1\n00:00:01,000 --> 00:00:02,000\ntake a seat and make\nyourself comfortable.\n\n2\n00:00:03,000 --> 00:00:04,000\nthanks, but\n\n3\n00:00:05,000 --> 00:00:06,000\nnot now...\n\n4\n00:00:07,000 --> 00:00:08,000\nmaybe later\n' > "$TEST_TMPDIR/p.srt"
+    fix_punctuation "$TEST_TMPDIR/p.srt" >/dev/null 2>&1
+    local out; out="$(grep '^[A-Za-z]' "$TEST_TMPDIR/p.srt" | tr '\n' '|')"
+    assert_equals "Take a seat and make|yourself comfortable.|Thanks, but|not now...|maybe later|" "$out" \
+        "punctuation: only sentence starts are capitalised"
+    _teardown
+}
+
+test_subtitles_coverage() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/probe"
+    printf '#!/bin/sh\necho "${MOCK_DURATION}"\n' > "$TEST_TMPDIR/probe/ffprobe"
+    chmod +x "$TEST_TMPDIR/probe/ffprobe"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/probe:$PATH"
+    printf '1\n00:00:02,560 --> 00:00:04,480\na\n\n2\n00:00:14,860 --> 00:00:15,860\nb\n' > "$TEST_TMPDIR/a.srt"
+    printf 'WEBVTT\n\n00:01.000 --> 00:02.000\na\n\n01:00:00.000 --> 01:00:05.000\nb\n' > "$TEST_TMPDIR/a.vtt"
+    assert_equals $'2 cues, 0:02 to 0:15 of 21:30\nNo clear speech in 0:15 to 21:30' \
+        "$(MOCK_DURATION=1290.0 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: long tail without speech is named"
+    assert_equals "2 cues, 0:02 to 0:15 of 0:20" \
+        "$(MOCK_DURATION=20.5 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: short video has no gap line"
+    assert_equals $'2 cues, 0:01 to 1:00:05 of 1:00:10\nNo clear speech in 0:02 to 1:00:00' \
+        "$(MOCK_DURATION=3610 _subtitle_coverage "$TEST_TMPDIR/a.vtt" vtt v.mp4)" "coverage: vtt, gap in the middle"
+    assert_equals "" "$(MOCK_DURATION=N/A _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: silent when the length is unknown"
+    export PATH="$saved"
+    _teardown
+}
+
 test_subtitles_tidy_timing() {
     _setup
     command -v perl >/dev/null || { assert_equals "1" "1" "tidy timing skipped (no perl)"; _teardown; return; }

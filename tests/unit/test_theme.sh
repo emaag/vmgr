@@ -201,6 +201,12 @@ test_file_header_shows_counter_eta_and_bar() {
     assert_contains "base - cpu" "$out" "file_header: info line"
 }
 
+test_file_header_single_item_has_no_bar() {
+    local out; out="$(ui_file_header "a.mkv" 1 1 "" "info" | _strip)"
+    assert_contains "info" "$out" "file_header: single item keeps the info line"
+    [[ "$out" != *"%"* ]]; assert_equals "0" "$?" "file_header: single item shows no 0% bar"
+}
+
 test_file_header_without_total_has_no_bar() {
     local out; out="$(ui_file_header "a.mkv" 0 0 "" "info" | _strip)"
     assert_contains "a.mkv" "$out" "file_header: name without a total"
