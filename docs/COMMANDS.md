@@ -89,7 +89,7 @@ Subtitles use `whisper-ctranslate2` (faster-whisper) when installed, which is se
 faster than `whisper` on CPU: `pip install whisper-ctranslate2`. `--backend whisper` forces the
 old CLI. Audio is extracted with ffmpeg first, a VAD filter and confidence thresholds cut
 hallucinated text over silence, and lines wrap at 42 characters (2 per cue). Other switches:
-`--no-vad`, `--no-split-lines`, `--no-extract-audio`, `--no-tidy` (keep Whisper's exact timing),
+`--no-vad`, `--no-split-lines`, `--no-extract-audio`, `--no-tidy` (keep Whisper's exact timing and repeats),
 `--punctuation`. `large` means `large-v3` on the faster-whisper backend.
 
 ### Organization Operations

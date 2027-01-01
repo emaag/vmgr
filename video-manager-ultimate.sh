@@ -124,12 +124,12 @@ ${COLOR_BOLD}ADVANCED SUBTITLE OPTIONS:${COLOR_RESET}
     --punctuation           Apply punctuation/capitalization fixes to cue text
     --no-punctuation        Disable automatic punctuation fixes (default)
     --backend <name>        auto (default), faster (whisper-ctranslate2) or whisper
-    --prompt <text>         Hint for names/jargon (Whisper initial prompt)
+    --prompt <text>         Names and words to expect, with commas between them
     --no-vad                Do not filter silence/music (faster-whisper)
     --batched               Batched decoding (faster-whisper; can be much faster on long files)
     --translate             Translate speech to English subtitles
     --lang-tag              Name files video.<lang>.srt (use with --language <code>)
-    --no-tidy               Do not stretch short cues or trim overlapping cues (SRT)
+    --no-tidy               Keep Whisper's own timing and repeated lines (SRT)
     --speaker-diarization   Label speakers (needs pyannote.audio and HF_TOKEN)
     --no-split-lines        Keep Whisper's own cue lengths (no 42x2 wrapping)
     --no-extract-audio      Pass the video straight to Whisper (skip ffmpeg step)

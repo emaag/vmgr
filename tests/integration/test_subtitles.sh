@@ -206,6 +206,94 @@ CASES
     _teardown
 }
 
+test_subtitles_hint_is_a_sentence() {
+    assert_equals "$(_subtitle_hint "Grafana, breed")" "$(_subtitle_hint "  Grafana, breed, ")" "hint: spaces and a last comma are dropped"
+    assert_contains "." "$(_subtitle_hint "Grafana")" "hint: a word list ends like a sentence"
+    assert_equals "Is it Grafana?" "$(_subtitle_hint "Is it Grafana?")" "hint: a sentence stays as typed"
+    assert_equals "" "$(_subtitle_hint "   ")" "hint: nothing stays nothing"
+}
+
+# Mock whisper-ctranslate2 that writes an SRT (and JSON for "all"). $1: --help text
+_setup_mock_faster() {
+    mkdir -p "$TEST_TMPDIR/mock_bin" "$TEST_TMPDIR/v"
+    cat > "$TEST_TMPDIR/mock_bin/whisper-ctranslate2" <<MOCK
+#!/usr/bin/env bash
+[[ "\$1" == --help ]] && { echo "$1"; exit 0; }
+while [[ \$# -gt 0 ]]; do case "\$1" in
+    --output_dir) d="\$2"; shift 2 ;;
+    --output_format) o="\$2"; shift 2 ;;
+    --*) echo "\$1 \$2" >> "\$MOCK_WHISPER_ARGS"; shift 2 ;;
+    *) f="\$1"; shift ;;
+esac; done
+b="\$d/\$(basename "\${f%.*}")"
+printf '1\n00:00:02,000 --> 00:00:31,000\nDo you want to go?\n' > "\$b.srt"
+[[ "\$o" == all ]] && { touch "\$b.vtt" "\$b.tsv" "\$b.txt"; echo '{"segments":[{"words":[{"start":2,"end":2.2,"word":" Do"},{"start":29,"end":29.5,"word":" you"},{"start":29.5,"end":30,"word":" want"},{"start":30,"end":30.5,"word":" to"},{"start":30.5,"end":31,"word":" go?"}]}]}' > "\$b.json"; }
+exit 0
+MOCK
+    printf '#!/bin/sh\nfor a; do :; done\necho sound > "$a"\n' > "$TEST_TMPDIR/mock_bin/ffmpeg"
+    chmod +x "$TEST_TMPDIR/mock_bin/"*
+    _ORIG_PATH="$PATH"; export PATH="$TEST_TMPDIR/mock_bin:$PATH"
+    SUBTITLE_BACKEND=faster
+    touch "$TEST_TMPDIR/v/x.mp4"
+}
+
+test_subtitles_hint_reaches_the_whole_video() {
+    _setup; _setup_mock_faster "--hotwords HOTWORDS"
+    SUBTITLE_INITIAL_PROMPT="Grafana, Kubernetes"
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "--hotwords Grafana, Kubernetes." "$(cat "$TEST_TMPDIR/args")" "hint: given as hotwords"
+    assert_not_contains "--initial_prompt" "$(cat "$TEST_TMPDIR/args")" "hint: not given twice"
+    export PATH="$_ORIG_PATH"
+    _setup_mock_faster "an older version"; rm -f "$TEST_TMPDIR/v/x.srt" "$TEST_TMPDIR/args"
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "--initial_prompt Grafana, Kubernetes." "$(cat "$TEST_TMPDIR/args")" "hint: older versions get the initial prompt"
+    SUBTITLE_INITIAL_PROMPT=""
+    export PATH="$_ORIG_PATH"; _teardown
+}
+
+test_subtitles_word_times_correct_the_cues() {
+    _setup; _setup_mock_faster ""
+    perl -MJSON::PP -e1 2>/dev/null || { assert_equals "1" "1" "word times skipped (no perl JSON)"; export PATH="$_ORIG_PATH"; _teardown; return; }
+    SUBTITLE_EXTRACT_AUDIO=true; SUBTITLE_TIDY_TIMING=true
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "00:00:28,750 --> 00:00:31,000" "$(cat "$TEST_TMPDIR/v/x.srt")" "word times: the line starts when it is spoken"
+    assert_equals "x.mp4 x.srt" "$(ls "$TEST_TMPDIR/v" | tr '\n' ' ' | sed 's/ $//')" "word times: no other files are left by the video"
+    rm -f "$TEST_TMPDIR/v/x.srt"; SUBTITLE_TIDY_TIMING=false
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "00:00:02,000 --> 00:00:31,000" "$(cat "$TEST_TMPDIR/v/x.srt")" "word times: --no-tidy keeps Whisper's times"
+    SUBTITLE_EXTRACT_AUDIO=false
+    export PATH="$_ORIG_PATH"; _teardown
+}
+
+test_subtitles_retime_cues() {
+    _setup
+    perl -MJSON::PP -e1 2>/dev/null || { assert_equals "1" "1" "retime skipped (no perl JSON)"; _teardown; return; }
+    local f="$TEST_TMPDIR/r.srt" j="$TEST_TMPDIR/r.json"
+    printf '1\n00:00:01,000 --> 00:00:21,000\nCafé is open. Come in now, my friend.\n\n' > "$f"
+    echo '{"segments":[{"words":[{"start":1,"end":1.5,"word":" Café"},{"start":1.5,"end":1.7,"word":" is"},{"start":1.7,"end":2,"word":" open."},{"start":2,"end":2.2,"word":" Come"},{"start":19,"end":19.5,"word":" in"},{"start":19.5,"end":20,"word":" now,"},{"start":20,"end":20.5,"word":" my"},{"start":20.5,"end":21,"word":" friend."}]}]}' > "$j"
+    _retime_subtitle_cues "$f" "$j"
+    assert_equals $'1\n00:00:01,000 --> 00:00:02,000\nCafé is open.\n\n2\n00:00:18,750 --> 00:00:21,000\nCome in now, my friend.' "$(cat "$f")" "retime: divided at the silence, the first word goes with its sentence"
+    printf '1\n00:00:01,000 --> 00:00:21,000\nOther words.\n\n' > "$f"; cp "$f" "$f.before"
+    _retime_subtitle_cues "$f" "$j"
+    assert_equals "$(cat "$f.before")" "$(cat "$f")" "retime: text that does not match is left alone"
+    echo 'not json' > "$j"; _retime_subtitle_cues "$f" "$j"
+    assert_equals "$(cat "$f.before")" "$(cat "$f")" "retime: damaged word times are ignored"
+    _teardown
+}
+
+test_subtitles_repeats_are_merged() {
+    _setup
+    command -v perl >/dev/null || { assert_equals "1" "1" "repeats skipped (no perl)"; _teardown; return; }
+    local f="$TEST_TMPDIR/e.srt"
+    printf '1\n00:00:01,000 --> 00:00:02,700\nI am going to the store.\n\n2\n00:00:02,740 --> 00:00:03,200\nI am going to the store.\n\n3\n00:00:03,240 --> 00:00:03,800\nYeah.\n\n4\n00:00:03,840 --> 00:00:04,100\nI am going to the store.\n\n' > "$f"
+    _merge_subtitle_repeats "$f" srt
+    assert_equals $'1\n00:00:01,000 --> 00:00:03,200\nI am going to the store.\n\n2\n00:00:03,240 --> 00:00:03,800\nYeah.' "$(cat "$f")" "repeats: flashes of the same line are merged"
+    printf '1\n00:00:01,000 --> 00:00:02,000\nNo.\n\n2\n00:00:02,040 --> 00:00:03,000\nNo.\n\n3\n00:00:05,000 --> 00:00:05,300\nNo.\n\n' > "$f"; cp "$f" "$f.before"
+    _merge_subtitle_repeats "$f" srt
+    assert_equals "$(cat "$f.before")" "$(cat "$f")" "repeats: lines said twice at a normal pace stay"
+    _teardown
+}
+
 test_subtitles_turbo_does_not_translate() {
     _setup; _setup_mock_whisper
     mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/movie.mp4"

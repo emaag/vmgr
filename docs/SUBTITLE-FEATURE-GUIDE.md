@@ -227,10 +227,13 @@ Common language codes for `--language`:
 **Problem:** Inaccurate transcriptions
 
 **Solutions:**
-1. Use a larger model (`medium` or `large`)
-2. Specify the correct language instead of `auto`
-3. Ensure audio quality is good in source video
-4. Try different Whisper implementations
+1. For a name or word that is misheard again and again, tell Whisper to expect it:
+   `--prompt "Grafana, Kubernetes"` (commas between them, spelled as they should appear).
+   Only list words that go wrong: Whisper now and then writes one where it was not said
+2. Use a larger model (`medium` or `large`)
+3. Specify the correct language instead of `auto`
+4. Ensure audio quality is good in source video
+5. Try different Whisper implementations
 
 ### Permission Errors
 
