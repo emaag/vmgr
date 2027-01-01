@@ -52,7 +52,7 @@ test_rename_subtitles_stay_with_the_longer_name() {
     _setup
     local d="$TEST_TMPDIR" _SUBTITLE_NAMES=("a.extra.en.srt" "a.srt")
     touch "$d/b.mp4" "$d/a.extra.mp4" "$d/a.extra.en.srt" "$d/a.srt"
-    _rename_subtitles_of "$d" "a.mp4" "b.mp4" >/dev/null 2>&1
+    _move_subtitles_of "$d/a.mp4" "$d/b.mp4" >/dev/null 2>&1
     assert_file_exists "$d/a.extra.en.srt" "subtitles: left for the video with the longer name"
     assert_file_exists "$d/b.srt" "subtitles: the short name's own follow"
     _teardown

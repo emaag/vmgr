@@ -389,6 +389,18 @@ test_rename_plan_brings_subtitles_along() {
     _teardown
 }
 
+test_flatten_plan_brings_subtitles_along() {
+    _auto_setup
+    mkdir -p "$TEST_TMPDIR/p/a" "$TEST_TMPDIR/p/b"
+    touch "$TEST_TMPDIR/p/a/one.mp4" "$TEST_TMPDIR/p/a/one.srt" "$TEST_TMPDIR/p/b/one.mp4" "$TEST_TMPDIR/p/b/one.srt"
+    printf '# source-root: %s\n# dest-root: %s\n# type: flatten\n# cleanup-empty: no\na/one.mp4\tone.mp4\nb/one.mp4\tone (2).mp4\n' \
+        "$TEST_TMPDIR/p" "$TEST_TMPDIR/p" > "$TEST_TMPDIR/f.plan"
+    plan_apply "$TEST_TMPDIR/f.plan" >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/p/one.srt" "flatten plan: subtitles follow"
+    assert_file_exists "$TEST_TMPDIR/p/one (2).srt" "flatten plan: and take the video's new name"
+    _teardown
+}
+
 test_auto_dry_run_keeps_a_pending_plan() {
     _auto_setup
     mkdir -p "$PLAN_DIR/pending" "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4"
