@@ -206,10 +206,13 @@ _print_summary_card() {
     [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("%With a cover" "$(( STATS[covers_checked] - STATS[covers_missing] ))/${STATS[covers_checked]}")
     [[ ${STATS[covers_missing]:-0}        -gt 0 ]] && rows+=("Covers missing" "${STATS[covers_missing]}")
     [[ ${STATS[subtitles_generated]:-0}   -gt 0 ]] && rows+=("Subtitles generated" "${STATS[subtitles_generated]}")
-    # One video: "4 cues, 0:02 to 0:15 of 21:30" and maybe "No clear speech in 0:15 to 21:30"
+    # One video: "4 cues, 0:02 to 0:15 of 21:30" and maybe "No talking found in 0:15 to 21:30"
     if [[ "${SUBTITLE_CARD_COVERAGE:-}" =~ ^([0-9]+)\ cues?,\ ([^$'\n']+) ]]; then
         rows+=("Subtitle lines" "${BASH_REMATCH[1]}" "Speech heard" "${BASH_REMATCH[2]}")
-        [[ "$SUBTITLE_CARD_COVERAGE" == *"No clear speech in "* ]] && rows+=("No clear speech" "${SUBTITLE_CARD_COVERAGE##*No clear speech in }")
+        if [[ "$SUBTITLE_CARD_COVERAGE" == *"No talking found in "* ]]; then
+            rows+=("No talking found" "${SUBTITLE_CARD_COVERAGE##*No talking found in }")
+            [[ "${SUBTITLE_SENSITIVE:-false}" != true ]] && rows+=("If lines are missing" "delete the .srt, try --sensitive (menu 2, 4, 11)")
+        fi
     fi
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")
     [[ ${STATS[subtitles_no_speech]:-0}   -gt 0 ]] && rows+=("No speech found" "${STATS[subtitles_no_speech]}")

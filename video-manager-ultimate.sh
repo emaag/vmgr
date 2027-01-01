@@ -125,6 +125,8 @@ ${COLOR_BOLD}ADVANCED SUBTITLE OPTIONS:${COLOR_RESET}
     --no-punctuation        Disable automatic punctuation fixes (default)
     --backend <name>        auto (default), faster (whisper-ctranslate2) or whisper
     --prompt <text>         Names and words to expect, with commas between them
+    --sensitive             For quiet videos: also listen for soft speech. Finds more
+                            lines, but adds some wrong ones in noisy scenes (faster-whisper)
     --no-vad                Do not filter silence/music (faster-whisper)
     --batched               Batched decoding (faster-whisper; can be much faster on long files)
     --translate             Translate speech to English subtitles
@@ -443,6 +445,10 @@ parse_arguments() {
                     log_error "--prompt needs a text argument"
                     exit 1
                 fi
+                ;;
+            --sensitive)
+                SUBTITLE_SENSITIVE=true
+                shift
                 ;;
             --no-vad)
                 SUBTITLE_VAD_FILTER=false

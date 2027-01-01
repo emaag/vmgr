@@ -251,6 +251,18 @@ test_subtitles_hint_reaches_the_whole_video() {
     export PATH="$_ORIG_PATH"; _teardown
 }
 
+test_subtitles_sensitive() {
+    _setup; _setup_mock_faster ""
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_not_contains "--vad_threshold" "$(cat "$TEST_TMPDIR/args")" "sensitive: off by default"
+    rm -f "$TEST_TMPDIR/v/x.srt"
+    SUBTITLE_SENSITIVE=true
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    SUBTITLE_SENSITIVE=false
+    assert_contains "--vad_threshold 0.2" "$(cat "$TEST_TMPDIR/args")" "sensitive: the detector accepts softer speech"
+    export PATH="$_ORIG_PATH"; _teardown
+}
+
 test_subtitles_word_times_correct_the_cues() {
     _setup; _setup_mock_faster ""
     perl -MJSON::PP -e1 2>/dev/null || { assert_equals "1" "1" "word times skipped (no perl JSON)"; export PATH="$_ORIG_PATH"; _teardown; return; }
@@ -312,11 +324,11 @@ test_subtitles_coverage() {
     local saved="$PATH"; export PATH="$TEST_TMPDIR/probe:$PATH"
     printf '1\n00:00:02,560 --> 00:00:04,480\na\n\n2\n00:00:14,860 --> 00:00:15,860\nb\n' > "$TEST_TMPDIR/a.srt"
     printf 'WEBVTT\n\n00:01.000 --> 00:02.000\na\n\n01:00:00.000 --> 01:00:05.000\nb\n' > "$TEST_TMPDIR/a.vtt"
-    assert_equals $'2 cues, 0:02 to 0:15 of 21:30\nNo clear speech in 0:15 to 21:30' \
+    assert_equals $'2 cues, 0:02 to 0:15 of 21:30\nNo talking found in 0:15 to 21:30' \
         "$(MOCK_DURATION=1290.0 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: long tail without speech is named"
     assert_equals "2 cues, 0:02 to 0:15 of 0:20" \
         "$(MOCK_DURATION=20.5 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: short video has no gap line"
-    assert_equals $'2 cues, 0:01 to 1:00:05 of 1:00:10\nNo clear speech in 0:02 to 1:00:00' \
+    assert_equals $'2 cues, 0:01 to 1:00:05 of 1:00:10\nNo talking found in 0:02 to 1:00:00' \
         "$(MOCK_DURATION=3610 _subtitle_coverage "$TEST_TMPDIR/a.vtt" vtt v.mp4)" "coverage: vtt, gap in the middle"
     assert_equals "" "$(MOCK_DURATION=N/A _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: silent when the length is unknown"
     export PATH="$saved"
