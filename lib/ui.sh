@@ -1095,6 +1095,7 @@ show_movies_menu() {
     ui_item 2 "Save movie details" "For Jellyfin and Kodi"
     ui_item 3 "Rename movie folders" "Preview first"
     ui_item 4 "Library health" "Broken, missing, copies"
+    ui_item F "Fix what it found" "Play, replace or trash"
     ui_item W "Poster wall" "Every cover on one web page"
     echo ""
     ui_section "Settings"
@@ -1130,7 +1131,9 @@ _movie_health_here() {
     start_operation "Library Health"
     library_health "$TARGET_FOLDER"
     end_operation
-    ui_pause_next C "Get the missing covers" _covers_check_here D "Save the missing details" _movie_details_here
+    local -a fix=()
+    (( ${#HEALTH_ITEMS[@]} > 0 )) && fix=(F "Fix the videos" handle_health_fix)
+    ui_pause_next "${fix[@]}" C "Get the missing covers" _covers_check_here D "Save the missing details" _movie_details_here
 }
 _covers_check_here() {
     reset_statistics
@@ -1198,6 +1201,7 @@ _handle_movies_choice() {
             _movie_health_here
             return 0
             ;;
+        f|F) handle_health_fix; return 0 ;;
         w|W)
             get_directory_input || return 0
             _movie_wall_here

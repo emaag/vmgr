@@ -268,3 +268,27 @@ test_pty_help_and_shortcuts() {
     assert_equals "1|1" "$(DRV_FIND='UNDO LAST CHANGE,No undo log found' _drive 'u')" "menu: U is undo"
     _teardown
 }
+
+test_pty_fix_what_health_found() {
+    command -v ffprobe >/dev/null 2>&1 || return 0
+    _setup
+    local name="One/one, & it's.mp4"
+    mkdir -p "$TEST_TMPDIR/lib/One" "$TEST_TMPDIR/lib/Two" "$TEST_TMPDIR/bin"
+    echo junk > "$TEST_TMPDIR/lib/$name"; echo trash > "$TEST_TMPDIR/lib/Two/two.mp4"
+    # stand-ins for Windows: note what would be opened
+    printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' > "$TEST_TMPDIR/bin/wslpath"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$VMGR_OPEN" >> "%s/opened"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/bin/powershell.exe"
+    chmod +x "$TEST_TMPDIR"/bin/*
+    assert_equals "1" "$(DRV_FIND='Nothing to go through yet' _drive 'lf')" "health fix: says when there was no check yet"
+    HOME="$TEST_TMPDIR" bash "$VMGR_ROOT/video-manager-ultimate.sh" health "$TEST_TMPDIR/lib" > "$TEST_TMPDIR/out" 2>&1
+    assert_contains "press L, then F" "$(cat "$TEST_TMPDIR/out")" "health: the command says how to fix them"
+    assert_equals "1|1|1" "$(DRV_FIND="FIX WHAT LIBRARY HEALTH FOUND,CANNOT BE READ (2),Opened in your player" \
+        DRV_PATH="$TEST_TMPDIR/bin" _drive 'lf11p')" "health fix: from the menu to playing a video"
+    assert_equals "$TEST_TMPDIR/lib/$name" "$(cat "$TEST_TMPDIR/opened" 2>/dev/null)" "health fix: the whole path is opened"
+    assert_equals "1|1|1" "$(DRV_FIND="Moved to the trash: one,CANNOT BE READ (1 of 1),to the trash?" _drive 'lf11ty')" "health fix: T trashes it and shows the next one"
+    assert_file_not_exists "$TEST_TMPDIR/lib/$name" "health fix: the file has moved"
+    _drive 'uy' >/dev/null
+    assert_file_exists "$TEST_TMPDIR/lib/$name" "health fix: U on the main menu brings it back"
+    assert_equals "1" "$(DRV_FIND='Compared from start to end' _drive 'lf1?')" "health fix: ? explains the screen"
+    _teardown
+}

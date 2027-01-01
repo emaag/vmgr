@@ -363,7 +363,7 @@ movie_new() {
 
 # ── Library health ────────────────────────────────────────────────────────────
 
-# Look at one video. Prints "WIDTH HEIGHT STATE"; STATE is ok, unreadable or short
+# Look at one video. Prints "WIDTH HEIGHT STATE SECONDS"; STATE is ok, unreadable or short
 # (nothing can be decoded near its end, as in an unfinished download).
 _health_probe() {
     local file="$1" out w h dur
@@ -373,9 +373,9 @@ _health_probe() {
     if [[ ! "$w" =~ ^[0-9]+$ || ! "$h" =~ ^[0-9]+$ ]]; then echo "0 0 unreadable"; return; fi
     if [[ "$dur" =~ ^[0-9]+$ ]] && (( dur > 30 )) &&
        ! ffmpeg -v error -ss "$(( dur - 15 ))" -i "$file" -map 0:v:0 -frames:v 1 -f framecrc - 2>/dev/null </dev/null | grep -q '^[^#]'; then
-        echo "$w $h short"; return
+        echo "$w $h short $dur"; return
     fi
-    echo "$w $h ok"
+    echo "$w $h ok $dur"
 }
 
 # Print one group of findings: the first 10, the rest are in the report file.
@@ -395,7 +395,8 @@ _health_group() {
 # low resolution, likely duplicates, and missing covers, details and subtitles.
 library_health() {
     local file dir base size key rel i n=0 total w h state target
-    local -a files=() bad=() short=() low=() dup=() nocover=() nonfo=() nosub=() dirs=()
+    local -a files=() bad=() short=() low=() dup=() nocover=() nonfo=() nosub=() dirs=() found=()
+    HEALTH_ITEMS=()
     local -A sizes=() by_size=() first=()
     MOVIE_ROOT="$(cd "$1" 2>/dev/null && pwd)" || { log_error "Folder not found: $1"; return 1; }
     while IFS= read -r -d '' file; do is_video_file "$file" && files+=("$file"); done \
@@ -427,13 +428,15 @@ library_health() {
         done
         [[ -t 1 ]] && progress_break
         for (( i = 0; i < total; i++ )); do
-            read -r w h state < "$work/$i"
+            read -r w h state _ < "$work/$i"
             rel="$(_movie_rel "${files[$i]}")"
             case "$state" in
-                unreadable) bad+=("$rel") ;;
-                short) short+=("$rel") ;;
+                unreadable) bad+=("$rel"); found+=("bad"$'\x1f'"$rel"$'\x1f') ;;
+                short) short+=("$rel"); found+=("short"$'\x1f'"$rel"$'\x1f') ;;
             esac
-            [[ "$state" != unreadable ]] && (( h < HEALTH_MIN_HEIGHT && w < HEALTH_MIN_HEIGHT * 16 / 9 )) && low+=("$rel (${w}x$h)")
+            if [[ "$state" != unreadable ]] && (( h < HEALTH_MIN_HEIGHT && w < HEALTH_MIN_HEIGHT * 16 / 9 )); then
+                low+=("$rel (${w}x$h)"); found+=("low"$'\x1f'"$rel"$'\x1f'"${w}x$h")
+            fi
         done
         rm -rf -- "$work"
     else
@@ -451,7 +454,9 @@ library_health() {
         size="${sizes[$file]}"
         (( size > 0 && ${by_size[$size]} > 1 )) || continue
         key="$size:$(_dup_quick_hash "$file")"
-        if [[ -n "${first[$key]:-}" ]]; then dup+=("$(_movie_rel "$file")  =  ${first[$key]}")
+        if [[ -n "${first[$key]:-}" ]]; then
+            rel="$(_movie_rel "$file")"
+            dup+=("$rel  =  ${first[$key]}"); found+=("dup"$'\x1f'"$rel"$'\x1f'"${first[$key]}")
         else first["$key"]="$(_movie_rel "$file")"; fi
     done
 
@@ -474,6 +479,12 @@ library_health() {
     STATS[files_processed]=$total
     echo ""
     log_info "Full list: $HEALTH_REPORT"
+    if declare -F _health_save >/dev/null; then
+        HEALTH_LAST="${HEALTH_REPORT%/*}/last-results"
+        _health_save "${found[@]}"
+        [[ "${INTERACTIVE:-false}" != true ]] && (( ${#found[@]} > 0 )) &&
+            log_info "To play, replace or trash these videos, open vmgr and press L, then F"
+    fi
     return 0
 }
 

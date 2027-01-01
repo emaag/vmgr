@@ -75,8 +75,20 @@ For a library with one folder per movie.
   Get new movies ready   Its own folder, the right name, details and covers.
   Library health         Broken, cut short, low resolution, missing covers.
                          Reads every video, so allow a few minutes.
+  Fix what it found      Goes through those videos: play, replace or trash them.
   Poster wall            Every cover on one web page, with search.
   My library folder      Shows its totals on the main menu.
+TXT
+        ;;
+        show_health_menu|show_health_list|show_health_video) cat <<'TXT'
+The videos the last Library health check had doubts about. Pick a kind, then a
+video. Each one is checked again when you open it.
+
+  Trash      A hidden folder on the same drive. U on the main menu undoes it.
+  Replace    Your new file moves here under the old name, and the old one goes
+             to the trash. The cover, details and subtitles stay.
+  Copies     Compared from start to end before one goes to the trash.
+  Keep       Nothing happens to the video; it only leaves this list.
 TXT
         ;;
         show_junk_menu) cat <<'TXT'

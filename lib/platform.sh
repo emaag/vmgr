@@ -345,5 +345,28 @@ unmounted_windows_drive() {
     echo "${letter^^}"
 }
 
+# Open a file in the program this computer uses for it, or with "folder" as $2 show it in
+# its folder. Windows gets the path in a variable, so no name can upset the quoting.
+open_on_desktop() {
+    local file="$1" win="" do='Invoke-Item -LiteralPath $env:VMGR_OPEN -ErrorAction Stop'
+    if command -v powershell.exe >/dev/null 2>&1; then
+        if command -v wslpath >/dev/null 2>&1; then win="$(wslpath -w "$file" 2>/dev/null)"
+        elif command -v cygpath >/dev/null 2>&1; then win="$(cygpath -w "$file" 2>/dev/null)"; fi
+    fi
+    if [[ -n "$win" ]]; then
+        [[ "${2:-}" == folder ]] && do='Start-Process explorer.exe -ArgumentList ("/select,`"" + $env:VMGR_OPEN + "`"") -ErrorAction Stop'
+        VMGR_OPEN="$win" WSLENV="VMGR_OPEN${WSLENV:+:$WSLENV}" \
+            powershell.exe -NoProfile -NonInteractive -Command "$do" >/dev/null 2>&1 </dev/null
+        return
+    fi
+    if [[ "$OS_TYPE" == macOS ]]; then
+        if [[ "${2:-}" == folder ]]; then open -R "$file"; else open "$file"; fi >/dev/null 2>&1
+        return
+    fi
+    command -v xdg-open >/dev/null 2>&1 || return 1
+    [[ "${2:-}" == folder ]] && file="${file%/*}"
+    xdg-open "$file" >/dev/null 2>&1 </dev/null &
+}
+
 # Module loaded successfully
 return 0
