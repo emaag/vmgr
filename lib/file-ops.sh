@@ -446,15 +446,17 @@ _load_subtitle_names() {
         -o -iname "*.ssa" -o -iname "*.sub" -o -iname "*.idx" \) -print0 2>/dev/null)
 }
 
-# Give a renamed video's subtitles its new name: "old.srt", "old.en.srt" and
-# "old_EN.vtt" follow "old.mp4". Never overwrites. Run _load_subtitle_names first.
-# Args: $1 - folder, $2 - old video name, $3 - new video name, $4 - dry run
-# Adds to _SUBTITLES_RENAMED.
-_SUBTITLES_RENAMED=0
-_rename_subtitles_of() {
-    local dir="$1" old="${2%.*}" new="${3%.*}" dry_run="${4:-false}" name rest ext owner
+# Bring a renamed or moved video's subtitles along: "old.srt", "old.en.srt" and
+# "old_EN.vtt" follow "old.mp4". Never overwrites. Run _load_subtitle_names on the
+# video's old folder first.
+# Args: $1 - old video path, $2 - new video path, $3 - dry run
+# Adds to _SUBTITLES_MOVED.
+_SUBTITLES_MOVED=0
+_move_subtitles_of() {
+    local dir="${1%/*}" to="${2%/*}" old="${1##*/}" new="${2##*/}" dry_run="${3:-false}" name rest ext owner
+    old="${old%.*}"; new="${new%.*}"
     local language='^(\.[[:alpha:]]{2,}(-[[:alnum:]]{2,4})?|[_-][[:alpha:]]{2})*\.[[:alnum:]]+$'
-    [[ "$old" != "$new" ]] || return 0
+    [[ "$dir/$old" != "$to/$new" ]] || return 0
     for name in ${_SUBTITLE_NAMES[@]+"${_SUBTITLE_NAMES[@]}"}; do
         [[ "$name" == "$old"* ]] || continue
         rest="${name#"$old"}"
@@ -467,21 +469,21 @@ _rename_subtitles_of() {
             done
             owner="${owner%[._-]*}"
         done
-        if [[ -e "$dir/$new$rest" && ! "$dir/$new$rest" -ef "$dir/$name" ]]; then
-            log_warning "Subtitles not renamed, the name is taken: $new$rest"
+        if [[ -e "$to/$new$rest" && ! "$to/$new$rest" -ef "$dir/$name" ]]; then
+            log_warning "Subtitles left where they are, the name is taken: $new$rest"
             continue
         fi
         if [[ "$dry_run" == true ]]; then
-            log_message "DRYRUN" "Would rename: $name -> $new$rest"
-        elif move_exact "$dir/$name" "$dir/$new$rest" 2>/dev/null; then
-            undo_record "$dir/$name" "$dir/$new$rest"
-            log_message "RENAME" "Success: $name -> $new$rest"
+            log_message "DRYRUN" "Would move: $dir/$name -> $to/$new$rest"
+        elif move_exact "$dir/$name" "$to/$new$rest" 2>/dev/null; then
+            undo_record "$dir/$name" "$to/$new$rest"
+            log_message "MOVE" "Success: $dir/$name -> $to/$new$rest"
         else
-            log_error "Failed to rename: $name"
+            log_error "Failed to move: $dir/$name"
             continue
         fi
         echo "    + $new$rest"
-        _SUBTITLES_RENAMED=$((_SUBTITLES_RENAMED + 1))
+        _SUBTITLES_MOVED=$((_SUBTITLES_MOVED + 1))
     done
     return 0
 }
@@ -512,7 +514,7 @@ _apply_transform_to_directory() {
 
     echo ""
     _load_subtitle_names "$directory"
-    _SUBTITLES_RENAMED=0
+    _SUBTITLES_MOVED=0
 
     while IFS= read -r -d '' file; do
         [[ "${file##*/}" == .* ]] && continue
@@ -555,7 +557,7 @@ _apply_transform_to_directory() {
                 fi
                 ((STATS[files_previewed]++))
                 log_message "DRYRUN" "Would rename: $filename -> $new_filename"
-                _rename_subtitles_of "$directory" "$filename" "$new_filename" true
+                _move_subtitles_of "$file" "$new_path" true
             else
                 if [[ -e "$new_path" && "$new_path" -ef "$file" ]]; then
                     # case-only rename on a case-insensitive filesystem: go via a temp name
@@ -573,7 +575,7 @@ _apply_transform_to_directory() {
                     fi
                     undo_record "$file" "$new_path"
                     log_message "RENAME" "Success: $filename -> $new_filename"
-                    _rename_subtitles_of "$directory" "$filename" "$new_filename"
+                    _move_subtitles_of "$file" "$new_path"
                     ((renamed_count++))
                     ((STATS[files_renamed]++))
                 else
@@ -592,7 +594,7 @@ _apply_transform_to_directory() {
         log_info "Dry run complete - no files were actually renamed"
     else
         log_success "Renamed $renamed_count out of $file_count video files"
-        if (( _SUBTITLES_RENAMED > 0 )); then log_info "Subtitle files renamed with them: $_SUBTITLES_RENAMED"; fi
+        if (( _SUBTITLES_MOVED > 0 )); then log_info "Subtitle files renamed with them: $_SUBTITLES_MOVED"; fi
     fi
 }
 
@@ -625,6 +627,8 @@ flatten_directory() {
 
     local moved_count=0
     local conflict_count=0
+    local sub_dir=""
+    _SUBTITLES_MOVED=0
 
     # Find all video files NOT in the top directory
     while IFS= read -r file; do
@@ -653,15 +657,22 @@ flatten_directory() {
             ((conflict_count++))
         fi
 
+        if [[ "${file%/*}" != "$sub_dir" ]]; then
+            sub_dir="${file%/*}"
+            _load_subtitle_names "$sub_dir"
+        fi
+
         if [[ "$dry_run" == true ]]; then
             echo -e "${COLOR_YELLOW}[DRY RUN]${COLOR_RESET} Would move: $file ${COLOR_ARROW} $target"
             log_message "DRYRUN" "Would move: $file -> $target"
+            _move_subtitles_of "$file" "$target" true
         else
             mv "$file" "$target" 2>/dev/null
             if [[ $? -eq 0 ]]; then
                 echo -e "${COLOR_GREEN}${SYMBOL_ARROW}${COLOR_RESET} Moved: $(basename "$file") ${COLOR_CYAN}${SYMBOL_ARROW}${COLOR_RESET} $target"
                 undo_record "$file" "$target"
                 log_message "MOVE" "Success: $file -> $target"
+                _move_subtitles_of "$file" "$target"
                 ((moved_count++))
                 ((STATS[files_moved]++))
             else
@@ -674,6 +685,7 @@ flatten_directory() {
         log_info "Dry run complete - no files were actually moved"
     else
         log_success "Moved $moved_count video files to top directory"
+        if (( _SUBTITLES_MOVED > 0 )); then log_info "Subtitle files moved with them: $_SUBTITLES_MOVED"; fi
         if [[ $conflict_count -gt 0 ]]; then
             log_warning "Resolved $conflict_count filename conflicts"
         fi

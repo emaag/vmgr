@@ -11,6 +11,26 @@ _teardown() { [[ -n "$TEST_TMPDIR" && -d "$TEST_TMPDIR" ]] && rm -rf "$TEST_TMPD
 
 # ── basic flatten ─────────────────────────────────────────────────────────────
 
+test_flatten_brings_subtitles_along() {
+    _setup
+    local d="$TEST_TMPDIR" out rc
+    mkdir -p "$d/a" "$d/b" "$d/c"
+    echo 1 > "$d/a/one.mp4"; echo A > "$d/a/one.srt"; echo A > "$d/a/one.en.srt"; echo A > "$d/a/alone.srt"
+    echo 22 > "$d/b/one.mp4"; echo B > "$d/b/one.srt"
+    echo 333 > "$d/c/two.mp4"; echo C > "$d/c/two.srt"; echo mine > "$d/two.srt"
+    out=$(flatten_directory "$d" true 2>&1)
+    assert_contains "+ one.en.srt" "$out" "flatten subtitles: preview lists them"
+    assert_file_exists "$d/a/one.srt" "flatten subtitles: preview moves nothing"
+    flatten_directory "$d" false >/dev/null 2>&1; rc=$?
+    assert_equals "0" "$rc" "flatten subtitles: success"
+    assert_equals "$(cat "$d/one.mp4" | sed 's/^1$/A/; s/^22$/B/')" "$(cat "$d/one.srt")" "flatten subtitles: each video keeps its own"
+    assert_equals "3" "$(ls "$d"/one*.srt | wc -l | tr -d ' ')" "flatten subtitles: the clash gets its video's new name"
+    assert_file_exists "$d/a/alone.srt" "flatten subtitles: without a video left alone"
+    assert_equals "mine" "$(cat "$d/two.srt")" "flatten subtitles: nothing overwritten"
+    assert_file_exists "$d/c/two.srt" "flatten subtitles: the other one stays put"
+    _teardown
+}
+
 test_flatten_moves_nested_file_to_top() {
     _setup
     mkdir -p "$TEST_TMPDIR/sub"

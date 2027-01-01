@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Renaming names written with underscores: `studio_some_long_title.mp4` became `[Studio_some_long_title].mp4`, with the whole name as the studio. Only the first word is the tag now, and renaming again repairs names made that way. `--tidy` also drops a leading video site.
-- Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back.
+- Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back. Flattening a folder moves them up with the video.
 - `--tidy` drops what releases add at the end of a name: `SD MP4 GROUP`, `720p-Group`, `[Group]`. Years, part numbers and tags such as `[BTS]` stay.
 - Quiet videos: `--sensitive` also listens for soft speech. The finish screen says "No talking found" for a long stretch without any, and what to try.
 - `--prompt` works through the whole video with faster-whisper; it only reached the first half minute. Plain words with commas between them are enough.
