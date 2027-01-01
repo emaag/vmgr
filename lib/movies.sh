@@ -378,6 +378,19 @@ _health_probe() {
     echo "$w $h ok $dur"
 }
 
+# Is the video $1 an unfinished download? Download programs reserve the whole file first,
+# so parts that are still to come are blank. Looks at 32 places from start to end; in a
+# finished video none of them is all zeros.
+_health_blank() {
+    local size i
+    size="$(get_file_size "$1")"
+    [[ "$size" =~ ^[0-9]+$ ]] && (( size >= 65536 )) || return 1
+    for (( i = 0; i < 32; i++ )); do
+        [[ "$(tail -c "+$(( (size - 65536) / 31 * i + 1 ))" "$1" 2>/dev/null | head -c 65536 | tr -d '\0' | wc -c)" -eq 0 ]] && return 0
+    done
+    [[ "$(tail -c 65536 "$1" 2>/dev/null | tr -d '\0' | wc -c)" -eq 0 ]]
+}
+
 # Print one group of findings: the first 10, the rest are in the report file.
 _health_group() {
     local title="$1" color="$2" n; shift 2
@@ -395,9 +408,9 @@ _health_group() {
 # low resolution, likely duplicates, and missing covers, details and subtitles.
 library_health() {
     local file dir base size key rel i n=0 total w h state target
-    local -a files=() bad=() short=() low=() dup=() nocover=() nonfo=() nosub=() dirs=() found=()
+    local -a files=() bad=() short=() low=() dup=() nocover=() nonfo=() nosub=() dirs=() found=() part=()
     HEALTH_ITEMS=()
-    local -A sizes=() by_size=() first=()
+    local -A sizes=() by_size=() first=() unfinished=()
     MOVIE_ROOT="$(cd "$1" 2>/dev/null && pwd)" || { log_error "Folder not found: $1"; return 1; }
     while IFS= read -r -d '' file; do is_video_file "$file" && files+=("$file"); done \
         < <(find "$MOVIE_ROOT" -type f ! -path '*/.vmgr-trash/*' -print0 2>/dev/null | sort -z)
@@ -430,6 +443,10 @@ library_health() {
         for (( i = 0; i < total; i++ )); do
             read -r w h state _ < "$work/$i"
             rel="$(_movie_rel "${files[$i]}")"
+            if [[ "$state" != ok && -r "${files[$i]}" ]] && _health_blank "${files[$i]}"; then
+                part+=("$rel"); found+=("part"$'\x1f'"$rel"$'\x1f'); unfinished["${files[$i]}"]=1
+                continue
+            fi
             case "$state" in
                 unreadable) bad+=("$rel"); found+=("bad"$'\x1f'"$rel"$'\x1f') ;;
                 short) short+=("$rel"); found+=("short"$'\x1f'"$rel"$'\x1f') ;;
@@ -453,6 +470,7 @@ library_health() {
     for file in "${files[@]}"; do
         size="${sizes[$file]}"
         (( size > 0 && ${by_size[$size]} > 1 )) || continue
+        [[ -n "${unfinished[$file]:-}" ]] && continue      # blank files all look the same
         key="$size:$(_dup_quick_hash "$file")"
         if [[ -n "${first[$key]:-}" ]]; then
             rel="$(_movie_rel "$file")"
@@ -471,6 +489,7 @@ library_health() {
     echo ""
     _health_group "Videos that cannot be read" "$COLOR_RED" "${bad[@]}"
     _health_group "Videos that may be cut short" "$COLOR_RED" "${short[@]}"
+    _health_group "Unfinished downloads" "$COLOR_YELLOW" "${part[@]}"
     _health_group "Likely duplicates" "$COLOR_YELLOW" "${dup[@]}"
     _health_group "Low resolution (under ${HEALTH_MIN_HEIGHT}p)" "$COLOR_YELLOW" "${low[@]}"
     _health_group "Folders without a cover" "$COLOR_YELLOW" "${nocover[@]}"

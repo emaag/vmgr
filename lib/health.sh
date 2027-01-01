@@ -22,7 +22,7 @@ declare -ga HEALTH_ITEMS=()        # KIND, "SIZE MTIME", path below HEALTH_ROOT,
 declare -gA HEALTH_STAT=()         # path -> "SIZE MTIME"
 HEALTH_GONE=0                      # findings left out because the file moved or changed
 
-HEALTH_KIND=""                     # what is on screen: bad, short, dup or low
+HEALTH_KIND=""                     # what is on screen: bad, short, dup, low or part
 declare -ga HEALTH_LIST=()         # the items of that kind, as indexes of HEALTH_ITEMS
 HEALTH_PAGE=0; HEALTH_I=0
 HEALTH_REL=""; HEALTH_INFO=""; HEALTH_ID=""   # the video on screen
@@ -284,6 +284,7 @@ _health_title() {
     case "$1" in
         bad) echo "Cannot be read" ;; short) echo "May be cut short" ;;
         dup) echo "Likely duplicates" ;; low) echo "Low resolution" ;;
+        part) echo "Unfinished downloads" ;;
     esac
 }
 
@@ -300,7 +301,7 @@ show_health_menu() {
     ui_kv "Checked" "$HEALTH_WHEN"
     (( HEALTH_GONE > 0 )) && ui_kv "Left out" "$HEALTH_GONE that moved or changed since"
     echo ""
-    for kind in bad short dup low; do
+    for kind in bad short dup low part; do
         key=$(( key + 1 ))
         n="$(printf '%s\n' "${HEALTH_ITEMS[@]}" | grep -ac "^$kind"$'\x1f')"
         (( n > 0 )) && ui_item "$key" "$(_health_title "$kind")" "$(plural "$n" video)"
@@ -312,10 +313,10 @@ show_health_menu() {
 }
 
 _handle_health_choice() {
-    local kinds=(bad short dup low)
+    local kinds=(bad short dup low part)
     HEALTH_NOTE=""
     case "$1" in
-        [1-4])
+        [1-5])
             HEALTH_KIND="${kinds[$(( $1 - 1 ))]}"; HEALTH_PAGE=0
             _health_list
             (( ${#HEALTH_LIST[@]} > 0 )) || return 2
@@ -396,6 +397,8 @@ show_health_video() {
         ui_kv "Folder" "$path"
         ui_kv "Size" "$(format_bytes "${HEALTH_ID% *}")${when:+, from $when}"
         [[ -n "$HEALTH_NOW" ]] && ui_kv "Checked just now" "$HEALTH_NOW"
+        [[ "$HEALTH_KIND" == part && "$HEALTH_NOW_STATE" != ok ]] &&
+            printf '  %s%s%s\n' "$UI_WARN" "Parts of it are still blank. Let the download finish, then check again." "$COLOR_RESET"
         [[ "$HEALTH_KIND" != low && "$HEALTH_NOW_STATE" == ok ]] &&
             printf '  %s%s%s\n' "$UI_OK" "It reads fine this time, so the drive may have dropped out before." "$COLOR_RESET"
         echo ""

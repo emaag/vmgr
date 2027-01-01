@@ -444,7 +444,7 @@ shows the possible movies when it is unclear.
 | `new-movie <video or folder>` | Its own folder, the right name, `movie.nfo` and covers. `--subtitles` adds subtitles. Given a folder of downloads, it does every movie in it, but leaves loose videos it does not recognize where they are |
 | `movie-info <dir>` | Saves title, year, studio, directors, cast and tags as `movie.nfo`, for Jellyfin and Kodi. An existing one is kept |
 | `movie-rename <dir>` | Renames folders to `Title (Year)`, and the files named after them. Shows a preview; `--apply` renames |
-| `health <dir>` | Lists videos that cannot be read or are cut short, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
+| `health <dir>` | Lists videos that cannot be read or are cut short, unfinished downloads, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
 | `gallery <dir>` | Builds the poster wall: one web page with every cover, details, search and filters. `--open` shows it |
 
 The poster wall is saved in `~/.video-manager-logs/gallery` with small copies of the covers inside it, so it works

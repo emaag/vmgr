@@ -84,6 +84,7 @@ TXT
 The videos the last Library health check had doubts about. Pick a kind, then a
 video. Each one is checked again when you open it.
 
+  Unfinished Parts of the file are still blank. Let the download finish first.
   Trash      A hidden folder on the same drive. U on the main menu undoes it.
   Replace    Your new file moves here under the old name, and the old one goes
              to the trash. The cover, details and subtitles stay.
