@@ -153,6 +153,20 @@ test_subtitles_auto_model() {
     _teardown
 }
 
+test_subtitles_coverage_goes_to_the_card_for_one_video() {
+    _setup; _setup_mock_whisper
+    mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/a.mp4"
+    printf '#!/bin/sh\necho 1290\n' > "$TEST_TMPDIR/mock_bin/ffprobe"; chmod +x "$TEST_TMPDIR/mock_bin/ffprobe"
+    SUBTITLE_CARD_COVERAGE=""
+    SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "1 cue, 0:00 to 0:02 of 21:30" "$SUBTITLE_CARD_COVERAGE" "card: one video hands its coverage over"
+    touch "$TEST_TMPDIR/v/b.mp4" "$TEST_TMPDIR/v/c.mp4"; rm -f "$TEST_TMPDIR/v/a.srt"
+    SUBTITLE_CARD_COVERAGE=""
+    SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_equals "" "$SUBTITLE_CARD_COVERAGE" "card: several videos keep it per video"
+    _restore_path; _teardown
+}
+
 test_subtitles_turbo_does_not_translate() {
     _setup; _setup_mock_whisper
     mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/movie.mp4"

@@ -778,10 +778,15 @@ _generate_single_subtitle() {
         elapsed_str="${elapsed}s"
     fi
     log_success "Generated: $(basename "$subtitle_file")  ${COLOR_WHITE}(${elapsed_str})${COLOR_RESET}"
-    local cover_line
-    while IFS= read -r cover_line; do
-        log_info "$cover_line"
-    done < <(_subtitle_coverage "$subtitle_file" "$format" "$video_file")
+    local cover cover_line
+    cover="$(_subtitle_coverage "$subtitle_file" "$format" "$video_file")"
+    # A single video's coverage goes in the summary card; a background job cannot
+    # hand it over, so there (and with several videos) it is printed here
+    if [[ "${SUBTITLE_CARD_FOLLOWS:-false}" == true && "$file_total" -eq 1 && "${SUBTITLE_PARALLEL_JOBS:-1}" -le 1 ]]; then
+        SUBTITLE_CARD_COVERAGE="$cover"
+    elif [[ -n "$cover" ]]; then
+        while IFS= read -r cover_line; do log_info "$cover_line"; done <<< "$cover"
+    fi
     return 0
 }
 
@@ -803,6 +808,8 @@ _is_valid_subtitle() {
 
 # Generate subtitles for all videos in a directory using OpenAI Whisper.
 # Args: directory [model] [format] [language] [dry_run]
+# Set SUBTITLE_CARD_FOLLOWS=true when end_operation prints the summary card next,
+# so the totals are not shown twice.
 generate_subtitles_in_directory() {
     local directory="$1"
     local model="${2:-base}"
@@ -1012,7 +1019,12 @@ generate_subtitles_in_directory() {
     # 12. Summary
     local no_speech_note="" nospeech_here=$(( ${STATS[subtitles_no_speech]:-0} - nospeech_before ))
     (( nospeech_here > 0 )) && no_speech_note=", ${nospeech_here} with no speech"
-    log_info "Subtitle generation complete: $(( ${STATS[subtitles_generated]:-0} - gen_before )) generated, $(( ${STATS[files_skipped]:-0} - skip_before )) skipped${no_speech_note}"
+    local closing="Subtitle generation complete: $(( ${STATS[subtitles_generated]:-0} - gen_before )) generated, $(( ${STATS[files_skipped]:-0} - skip_before )) skipped${no_speech_note}"
+    if [[ "${SUBTITLE_CARD_FOLLOWS:-false}" == true ]]; then
+        log_message "INFO" "$closing"
+    else
+        log_info "$closing"
+    fi
     return 0
 }
 

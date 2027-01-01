@@ -1024,7 +1024,7 @@ parse_arguments() {
             ;;
         subtitles)
             start_operation "Generate Subtitles"
-            generate_subtitles_in_directory "$directory" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
+            SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$directory" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
             end_operation
             ;;
         workflow-new)

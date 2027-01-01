@@ -606,6 +606,7 @@ reset_statistics() {
     STATS[subtitles_translated]=0
     STATS[subtitles_no_speech]=0
     STATS[low_confidence_count]=0
+    SUBTITLE_CARD_COVERAGE=""
 }
 
 # Module loaded successfully

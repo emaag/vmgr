@@ -1589,7 +1589,7 @@ _handle_subtitles_choice() {
         1)
             if get_directory_input; then
                 start_operation "Generate Subtitles"
-                generate_subtitles_in_directory "$TARGET_FOLDER" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
+                SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TARGET_FOLDER" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
                 end_operation
                 ui_pause
             fi

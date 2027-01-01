@@ -206,6 +206,11 @@ _print_summary_card() {
     [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("%With a cover" "$(( STATS[covers_checked] - STATS[covers_missing] ))/${STATS[covers_checked]}")
     [[ ${STATS[covers_missing]:-0}        -gt 0 ]] && rows+=("Covers missing" "${STATS[covers_missing]}")
     [[ ${STATS[subtitles_generated]:-0}   -gt 0 ]] && rows+=("Subtitles generated" "${STATS[subtitles_generated]}")
+    # One video: "4 cues, 0:02 to 0:15 of 21:30" and maybe "No clear speech in 0:15 to 21:30"
+    if [[ "${SUBTITLE_CARD_COVERAGE:-}" =~ ^([0-9]+)\ cues?,\ ([^$'\n']+) ]]; then
+        rows+=("Subtitle lines" "${BASH_REMATCH[1]}" "Speech heard" "${BASH_REMATCH[2]}")
+        [[ "$SUBTITLE_CARD_COVERAGE" == *"No clear speech in "* ]] && rows+=("No clear speech" "${SUBTITLE_CARD_COVERAGE##*No clear speech in }")
+    fi
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")
     [[ ${STATS[subtitles_no_speech]:-0}   -gt 0 ]] && rows+=("No speech found" "${STATS[subtitles_no_speech]}")
     [[ ${STATS[low_confidence_count]:-0}  -gt 0 ]] && rows+=("Low confidence" "${STATS[low_confidence_count]}")
