@@ -180,6 +180,102 @@ _clean_subtitle_cues() {
     (( kept > 0 ))
 }
 
+# Whisper ends a cue wherever the text runs out of room, which leaves scraps such as
+# "is" for a tenth of a second. Take cues that run on without a pause together and
+# divide them again: at the end of a sentence or at a comma where possible, and never
+# into cues too short to read if that can be helped. Each word keeps its time within
+# the cue it came from. Cues that are fine by themselves are not touched.
+# SRT only; skipped for speaker labels and for languages written without spaces.
+_join_subtitle_scraps() {
+    local file="$1" format="$2" tmp
+    [[ "$format" == "srt" && -f "$file" ]] || return 0
+    command -v perl &>/dev/null || return 0
+    tmp="$(mktemp)" || return 0
+    SUB_WIDTH="${SUBTITLE_MAX_LINE_WIDTH:-42}" SUB_LINES="${SUBTITLE_MAX_LINE_COUNT:-2}" \
+    SUB_MAX_SEC="${SUBTITLE_MAX_CUE_SEC:-10}" SUB_MIN_SEC="${SUBTITLE_MIN_CUE_SEC:-1.0}" \
+    perl -CSD -Mutf8 -0777 -e '
+        my ($W, $L, $max, $min) = ($ENV{SUB_WIDTH}, $ENV{SUB_LINES}, $ENV{SUB_MAX_SEC} * 1000, $ENV{SUB_MIN_SEC} * 1000);
+        my $PAUSE = 200;      # ms: a longer gap is a real pause, so cues stay apart
+        sub ms { my ($h,$m,$s,$f)=@_; (($h*60+$m)*60+$s)*1000+$f }
+        sub ts { my $t=int(shift); sprintf("%02d:%02d:%02d,%03d", int($t/3600000), int($t/60000)%60, int($t/1000)%60, $t%1000) }
+        my $TITLE = qr/(?:^|\s)(?:mr|mrs|ms|dr|prof|st|vs)\.$/i;      # not the end of a sentence
+        sub ends { $_[0] !~ $TITLE && $_[0] =~ /[.!?\x{2026}]["\x27\x{201D})\]]*$/ }
+        # Words as lines of at most W characters, or nothing when they need more than L lines
+        sub wrap {
+            my @l = ("");
+            for my $w (@_) {
+                if ($l[-1] eq "") { $l[-1] = $w }
+                elsif (length($l[-1]) + 1 + length($w) <= $W) { $l[-1] .= " $w" }
+                else { push @l, $w }
+            }
+            return @l > $L ? () : @l;
+        }
+        my $in = <STDIN>; my @cues;
+        for my $blk (split /\n{2,}/, $in) {
+            next unless $blk =~ /\S/;
+            $blk =~ /^\s*\d+\s*\n(\d+):(\d+):(\d+),(\d+)\s*-->\s*(\d+):(\d+):(\d+),(\d+)[ \t]*\n(.*)/s or exit 1;
+            my ($s, $e, $t) = (ms($1,$2,$3,$4), ms($5,$6,$7,$8), $9);
+            $t =~ s/\s+$//;
+            push @cues, { s => $s, e => $e, text => $t, words => [split " ", $t],
+                fixed => ($e - $s > $max || $e <= $s || $t =~ /^\[[^\]]+\]:|^-|<|[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/) };
+        }
+        my @out;
+        while (@cues) {
+            my @run = (shift @cues);
+            while (@cues && !$run[-1]{fixed} && !$cues[0]{fixed}) {
+                my ($p, $n) = ($run[-1], $cues[0]);
+                last if $n->{s} - $p->{e} > $PAUSE || $n->{s} < $p->{s};
+                last if ends($p->{text}) && $p->{e} - $p->{s} >= $min && $n->{e} - $n->{s} >= $min;
+                push @run, shift @cues;
+            }
+            if (@run == 1) { push @out, [$run[0]{s}, $run[0]{e}, $run[0]{text}]; next }
+            my (@w, @s, @e);
+            for my $c (@run) {
+                my $len = 0; $len += length($_) + 1 for @{$c->{words}};
+                my $at = 0;
+                for my $w (@{$c->{words}}) {
+                    push @w, $w; push @s, $c->{s} + ($c->{e} - $c->{s}) * $at / $len;
+                    $at += length($w) + 1;
+                    push @e, $c->{s} + ($c->{e} - $c->{s}) * $at / $len;
+                }
+            }
+            # Cheapest way to divide the words: $cost[$j] is for the first $j of them
+            my (@cost, @from); $cost[0] = 0;
+            for my $j (1 .. @w) {
+                for (my $i = $j - 1; $i >= 0; $i--) {
+                    my $fits = wrap(@w[$i .. $j-1]);
+                    last if !$fits && $i < $j - 1;
+                    next unless defined $cost[$i];
+                    my $d = $e[$j-1] - $s[$i];
+                    my $c = 3;
+                    $c += 100 if $d > $max;
+                    $c += 5 + 10 * ($min - $d) / $min if $d < $min;
+                    $c += 3 * ($d - 7000) / 1000 if $d > 7000;
+                    if ($j < @w && !ends($w[$j-1])) {
+                        $c += $w[$j-1] =~ /[,;:]$/ ? 2 : 6;
+                        $c += 3 if $w[$j-1] =~ /^(a|an|the|to|of|in|on|at|for|and|but|or|i|my|your|is|was|with|that)$/i || $w[$j-1] =~ $TITLE;
+                        $c += 2 if grep { ends($_) } @w[$i .. $j-1];
+                    }
+                    $c += $cost[$i];
+                    if (!defined $cost[$j] || $c < $cost[$j]) { $cost[$j] = $c; $from[$j] = $i }
+                }
+            }
+            my ($j, @new) = (scalar @w);
+            while ($j > 0) {
+                my $i = $from[$j];
+                my @l = wrap(@w[$i .. $j-1]);
+                unshift @new, [$s[$i], $e[$j-1], @l ? join("\n", @l) : $w[$i]];
+                $j = $i;
+            }
+            push @out, @new;
+        }
+        my $n = 0;
+        print join("\n\n", map { ++$n . "\n" . ts($_->[0]) . " --> " . ts($_->[1]) . "\n" . $_->[2] } @out), "\n\n" if @out;
+    ' < "$file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] && cat "$tmp" > "$file"
+    rm -f "$tmp"
+    return 0
+}
+
 # Tidy SRT timing: stretch cues shorter than SUBTITLE_MIN_CUE_SEC (default 1.0)
 # where the next cue leaves room, cut cues longer than SUBTITLE_MAX_CUE_SEC
 # (default 10; a very short text over the cap is dropped as a hallucination
@@ -753,6 +849,7 @@ _generate_single_subtitle() {
     fi
 
     if [[ "${SUBTITLE_TIDY_TIMING:-true}" == true && -f "$subtitle_file" ]]; then
+        [[ "${SUBTITLE_SPLIT_LINES:-true}" == true ]] && _join_subtitle_scraps "$subtitle_file" "$format"
         _tidy_subtitle_timing "$subtitle_file" "$format"
     fi
 
