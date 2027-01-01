@@ -63,6 +63,8 @@ load_module "utils.sh"
 load_module "file-ops.sh"
 load_module "duplicates.sh"
 load_module "covers.sh"
+load_module "movies.sh"
+load_module "health.sh"
 load_module "junk.sh"
 load_module "music.sh"
 load_module "plan.sh"
@@ -74,6 +76,8 @@ load_module "batch.sh"
 load_module "reddit.sh"
 load_module "theme.sh"
 load_module "browser.sh"
+load_module "gallery.sh"
+load_module "help.sh"
 load_module "ui.sh"
 
 # Initialize core module
@@ -90,11 +94,12 @@ stty echo 2>/dev/null || true
 ################################################################################
 
 show_usage() {
+    local me; me="$(basename "$0")"
     cat << EOF
 ${COLOR_BOLD}$SCRIPT_NAME v$SCRIPT_VERSION${COLOR_RESET}
 
 ${COLOR_BOLD}USAGE:${COLOR_RESET}
-    $0 [OPTIONS] [COMMAND] [DIRECTORY]
+    $me [OPTIONS] [COMMAND] [DIRECTORY]
 
 ${COLOR_BOLD}OPTIONS:${COLOR_RESET}
     -h, --help              Show this help message
@@ -102,6 +107,8 @@ ${COLOR_BOLD}OPTIONS:${COLOR_RESET}
     -d, --dry-run           Enable dry run mode (no changes made)
     --verbose               Show every intermediate step per file
     -q, --quiet             Keep output minimal (the default)
+    --include-online        Also read files that Dropbox or OneDrive keeps online only
+                            (WSL). They are left out otherwise: reading downloads them
     -i, --interactive       Launch interactive menu (default if no command)
 
 ${COLOR_BOLD}SUBTITLE OPTIONS:${COLOR_RESET}
@@ -169,6 +176,8 @@ ${COLOR_BOLD}COVER OPTIONS:${COLOR_RESET}
     --fetch-covers          Like --make-covers, but first look each folder name up on
                             ThePornDB and save folder.jpg (front) and 2.jpg (back).
                             Needs a token in ~/.config/vmgr/tpdb_token
+    --choose                Ask which movie it is when a match is unclear (also for
+                            movie-info, movie-rename and new-movie)
     --cover-position <pct>  Where in the video to take the frame, 1-99 (default 10)
     --cover-width <px>      Width of a created cover (default 640, 0 = original size)
 
@@ -214,6 +223,17 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             after a drop to resume (--dry-run previews)
     covers <dir>            Report folders missing a cover image (folder.jpg);
                             with --make-covers, create them
+    new-movie <path>        Get a downloaded video or folder ready: its own folder, the
+                            right name, movie.nfo and covers (--subtitles adds
+                            subtitles; --dry-run previews; Undo puts names back)
+    movie-info <dir>        Save title, year, studio, cast ... from ThePornDB as
+                            movie.nfo, for Jellyfin and Kodi (honors --dry-run)
+    movie-rename <dir>      Rename movie folders to "Title (Year)" (preview only;
+                            --apply renames, Undo restores)
+    health <dir>            Report broken, cut-short, low-resolution and duplicate
+                            videos, and missing covers, details and subtitles
+    gallery <dir>           Build a poster wall: a web page with every cover, details,
+                            search and filters (--open shows it; works offline)
     similar <dir>           List files with the same studio, date and title once
                             names are standardized (report only)
     subtitles <dir>         Generate subtitles for videos
@@ -238,49 +258,54 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             Export every catalog record for spreadsheets or scripts
     reddit <subreddit> <dir> [max]  Download images from a subreddit
                             (a,b,c = several, one folder each under <dir>)
+    reddit-favorites [add|remove <names>]
+                            Show or change your favourite subreddits
+    reddit-update [dir] [max]  Get what is new in every favourite
+                            (default folder ~/Pictures/reddit)
     reddit-setup            Guided setup of Reddit API credentials (galleries, full speed)
 
 ${COLOR_BOLD}REDDIT OPTIONS:${COLOR_RESET}
     --sort <sort>           Listing sort: hot, new, top, rising, controversial (default: hot)
     --time <window>         Time window for top/controversial: hour, day, week, month, year, all
+    --again                 Also fetch files downloaded before and since deleted
 
 ${COLOR_BOLD}EXAMPLES:${COLOR_RESET}
     # Interactive menu
-    $0
+    $me
 
     # Rename files in directory
-    $0 rename /mnt/c/Users/Eric/Videos
+    $me rename /mnt/c/Users/Eric/Videos
 
     # Dry run before making changes
-    $0 --dry-run rename /mnt/c/Users/Eric/Videos
+    $me --dry-run rename /mnt/c/Users/Eric/Videos
 
     # Find duplicates
-    $0 duplicates /mnt/c/Users/Eric/Videos
+    $me duplicates /mnt/c/Users/Eric/Videos
 
     # Generate subtitles (basic)
-    $0 --model base subtitles /mnt/c/Users/Eric/Videos
+    $me --model base subtitles /mnt/c/Users/Eric/Videos
 
     # Generate with GPU and parallel processing
-    $0 --gpu --parallel 4 --model medium subtitles /mnt/c/Videos
+    $me --gpu --parallel 4 --model medium subtitles /mnt/c/Videos
 
     # Generate with speaker diarization
-    $0 --prompt "Names: Kubernetes, Grafana" --model small subtitles /mnt/c/Videos
+    $me --prompt "Names: Kubernetes, Grafana" --model small subtitles /mnt/c/Videos
 
     # Full workflow for new collection
-    $0 workflow-new /mnt/c/Users/Eric/Videos
+    $me workflow-new /mnt/c/Users/Eric/Videos
 
     # Organize files by subfolder names
-    $0 --organize-target /path/to/folders --organize-search /path/to/search --organize
+    $me --organize-target /path/to/folders --organize-search /path/to/search --organize
 
     # Undo last organize operation
-    $0 --undo-organize
+    $me --undo-organize
 
     # List all available undo operations
-    $0 --list-undo
+    $me --list-undo
 
     # Catalog a drive, then search it even when the drive is unplugged
-    $0 catalog /mnt/d
-    $0 catalog-search "season 2" video
+    $me catalog /mnt/d
+    $me catalog-search "season 2" video
 
 ${COLOR_BOLD}SUPPORTED VIDEO FORMATS:${COLOR_RESET}
     mp4, mkv, avi, mov, wmv, flv, webm, m4v, mpg, mpeg, 3gp
@@ -310,6 +335,12 @@ parse_arguments() {
                 show_version
                 exit 0
                 ;;
+            help)
+                if [[ -z "${2:-}" ]]; then show_quick_help; exit 0; fi
+                show_command_help "$2" && exit 0
+                cli_unknown "$2"
+                exit 1
+                ;;
             -d|--dry-run)
                 DRY_RUN=true
                 log_info "Dry run mode enabled"
@@ -321,6 +352,11 @@ parse_arguments() {
                 ;;
             -q|--quiet)
                 VERBOSE=false
+                shift
+                ;;
+            --include-online)
+                INCLUDE_ONLINE_ONLY=true
+                log_warning "Online-only files are read too: they will be downloaded"
                 shift
                 ;;
             -i|--interactive)
@@ -578,6 +614,39 @@ parse_arguments() {
                 COVER_MAKE=true
                 shift
                 ;;
+            --choose)
+                TPDB_CHOOSE=true
+                shift
+                ;;
+            --subtitles)
+                MOVIE_SUBTITLES=true
+                shift
+                ;;
+            --open)
+                GALLERY_OPEN=true
+                shift
+                ;;
+            --again)
+                REDDIT_AGAIN=true
+                shift
+                ;;
+            new-movie)
+                command="new-movie"
+                shift
+                if [[ -n "$1" && "$1" != -* ]]; then directory="$1"; shift; fi
+                ;;
+            reddit-favorites)
+                command="reddit-favorites"
+                shift
+                if [[ "$1" =~ ^(add|remove|list)$ ]]; then REDDIT_FAV_DO="$1"; shift; fi
+                while [[ -n "$1" && "$1" != -* ]]; do REDDIT_FAV_NAMES+=" $1"; shift; done
+                ;;
+            reddit-update)
+                command="reddit-update"
+                shift
+                if [[ -n "$1" && "$1" != -* && ! "$1" =~ ^[0-9]+$ ]]; then directory="$1"; shift; fi
+                if [[ "$1" =~ ^[0-9]+$ ]]; then REDDIT_MAX_IMAGES="$1"; shift; fi
+                ;;
             --cover-position)
                 shift
                 if [[ "${1:-}" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 99 )); then
@@ -762,7 +831,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -771,8 +840,26 @@ parse_arguments() {
                 fi
                 ;;
             *)
-                log_error "Unknown option: $1"
-                show_usage
+                # a folder on its own opens the menu with it chosen
+                if [[ -z "$command" && "$1" != -* && -d "$(convert_to_wsl_path "$1")" ]]; then
+                    TARGET_FOLDER="$(validate_directory "$1")" || exit 1
+                    TARGET_FOLDER="$(cd "$TARGET_FOLDER" && pwd)" || exit 1
+                    shift
+                    continue
+                fi
+                # The folder may also come after the options: covers --make-covers <folder>.
+                # Only for commands that take one: a stray word after --empty-trash or
+                # --undo-organize must stop them, not be ignored
+                if [[ -z "$directory" && "$1" != -* ]]; then
+                    case "$command" in
+                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
+                            directory="$1"
+                            shift
+                            continue
+                            ;;
+                    esac
+                fi
+                cli_unknown "$1"
                 exit 1
                 ;;
         esac
@@ -785,7 +872,7 @@ parse_arguments() {
     fi
 
     # Validate directory for commands that need it
-    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" ]]; then
+    if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" && "$command" != "new-movie" && "$command" != "reddit-favorites" && "$command" != "reddit-update" ]]; then
         # The read-only reports default to the current folder; changing files
         # (junk --apply) always needs an explicit directory.
         if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "music" && "${JUNK_APPLY:-false}" != true ]]; }; then
@@ -795,7 +882,7 @@ parse_arguments() {
 
         if [[ -z "$directory" ]]; then
             log_error "No directory specified for command: $command"
-            echo "Usage: $(basename "$0") $command <directory>   (see $(basename "$0") --help)" >&2
+            echo "Usage: $(basename "$0") $command <directory>   (see $(basename "$0") help $command)" >&2
             exit 1
         fi
 
@@ -872,7 +959,9 @@ parse_arguments() {
         plan-apply)
             start_operation "Apply Plan"
             plan_apply "$directory"
+            plan_rc=$?
             end_operation
+            exit $plan_rc
             ;;
         music)
             start_operation "Organize Music"
@@ -884,6 +973,51 @@ parse_arguments() {
             check_cover_art "$directory"
             end_operation
             ;;
+        movie-info)
+            start_operation "Save Movie Details"
+            movie_details "$directory"
+            end_operation
+            ;;
+        movie-rename)
+            start_operation "Rename Movies"
+            movie_rename "$directory" "${JUNK_APPLY:-false}"
+            [[ "${JUNK_APPLY:-false}" == true ]] || DRY_RUN=true   # the summary says "to rename"
+            end_operation
+            ;;
+        new-movie)
+            if [[ -z "$directory" || ! -e "$directory" ]]; then
+                log_error "Usage: vmgr new-movie <video or folder> [--subtitles] [--choose]"
+                exit 1
+            fi
+            start_operation "New Movie"
+            movie_new "$directory"
+            end_operation
+            ;;
+        health)
+            start_operation "Library Health"
+            library_health "$directory"
+            end_operation
+            ;;
+        gallery)
+            start_operation "Poster Wall"
+            library_gallery "$directory"
+            end_operation
+            [[ "${GALLERY_OPEN:-false}" == true ]] && gallery_open
+            ;;
+        reddit-favorites)
+            if [[ "${REDDIT_FAV_DO:-list}" != list && -n "${REDDIT_FAV_NAMES:-}" ]]; then
+                reddit_favorites_edit "$REDDIT_FAV_DO" "$REDDIT_FAV_NAMES"
+            elif [[ -n "$(reddit_favorites_list)" ]]; then
+                reddit_favorites_list
+            else
+                log_info "No favourites yet. Add some with: vmgr reddit-favorites add EarthPorn,CityPorn"
+            fi
+            ;;
+        reddit-update)
+            start_operation "Reddit: Update Favourites"
+            reddit_update_favorites "$directory" "${REDDIT_MAX_IMAGES:-200}"
+            end_operation
+            ;;
         similar)
             start_operation "Find Same-Name Files"
             find_similar_names "$directory"
@@ -891,7 +1025,7 @@ parse_arguments() {
             ;;
         subtitles)
             start_operation "Generate Subtitles"
-            generate_subtitles_in_directory "$directory" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
+            SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$directory" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
             end_operation
             ;;
         workflow-new)
@@ -1007,17 +1141,18 @@ main() {
     # Initialize logging
     init_logging
 
+    # Load the default profile, if one has been saved, before the arguments: commands
+    # run while arguments are parsed, and flags must win over saved settings
+    local _default_cfg="${CONFIG_FILE%.conf}-default.conf"
+    if [[ -f "$_default_cfg" ]]; then
+        load_config "default" >/dev/null
+    fi
+
     # Parse arguments
     if [[ $# -eq 0 ]]; then
         INTERACTIVE=true
     else
         parse_arguments "$@"
-    fi
-
-    # Silently load default profile if one has been saved
-    local _default_cfg="${CONFIG_FILE%.conf}-default.conf"
-    if [[ -f "$_default_cfg" ]]; then
-        load_config "default"
     fi
 
     # Launch interactive menu if needed

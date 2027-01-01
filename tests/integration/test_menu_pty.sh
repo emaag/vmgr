@@ -18,6 +18,9 @@ if pid == 0:
     os.environ['COLUMNS'] = '100'
     if os.environ.get('DRV_PATH'):
         os.environ['PATH'] = os.environ['DRV_PATH'] + ':' + os.environ['PATH']
+    if os.environ.get('DRV_ROWS'):
+        import fcntl, struct, termios
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', int(os.environ['DRV_ROWS']), 100, 0, 0))
     os.execvp('bash', ['bash', script, '-i'])
 
 def drain(first_wait, quiet):
@@ -85,7 +88,7 @@ test_pty_menu_esc_goes_back() {
 
 test_pty_menu_arrows_ignored() {
     _setup
-    assert_equals "0|0|1|0|0|0" "$(_drive '\x1b[A\x1b[B')" "menu: arrow keys are ignored"
+    assert_equals "0|0|1|0|0|0" "$(_drive '\x1b[A\x1b[B')" "menu: moving the highlight stays in the menu"
     _teardown
 }
 
@@ -222,5 +225,70 @@ test_pty_rename_options_menu() {
     assert_equals "1" "$(cut -d'|' -f1 <<< "$out" | sed 's/^[1-9][0-9]*$/1/')" "rename options: menu opens from File Operations"
     assert_matches '^[1-9][0-9]*$' "$(cut -d'|' -f2 <<< "$out")" "rename options: date format shown after choosing it"
     assert_matches '^[1-9][0-9]*$' "$(cut -d'|' -f3 <<< "$out")" "rename options: example shows the tidied, re-dated name"
+    _teardown
+}
+
+test_pty_menu_redraws_without_blanking() {
+    _setup
+    # Main menu, File Operations, toggle dry run: raw output must hold no screen clear
+    # after the first paint, and the toggle must show
+    sed -i.bak "s/^text = .*/raw = log[log.find('MAIN MENU'):]; print(raw.count('\\\\x1b[2J'), int('Dry run ON' in raw)); sys.exit(0)/" "$TEST_TMPDIR/drive.py"
+    assert_equals "0 1" "$(_drive '1d')" "menu: repaints in place, no blank screen between keys"
+    _teardown
+}
+
+test_pty_menu_arrows_choose() {
+    _setup
+    assert_equals "1|0|1|0|0|0" "$(_drive '\r')" "menu: Enter opens the highlighted item (the first)"
+    assert_equals "0|1|1|0|0|0" "$(_drive '\x1b[B\x1b[B\x1b[B\x1b[B\x1b[C')" "menu: Down four times and Right opens the fifth"
+    assert_equals "1|0|2|0|0|0" "$(_drive '\r\x1b[D')" "menu: Left goes back"
+    assert_equals "0|0|1|1|0|1" "$(_drive '\x1b[A\r')" "menu: Up from the first item wraps to the last (Quit)"
+    _teardown
+}
+
+test_pty_menu_keeps_its_place() {
+    _setup
+    # open Utilities by key, go back, Enter opens it again
+    assert_equals "0|2|2|0|0|0" "$(_drive '5\x1b[D\r')" "menu: the highlight stays on the item last used"
+    _teardown
+}
+
+test_pty_menu_taller_than_the_terminal() {
+    _setup
+    assert_equals "1|0" "$(DRV_ROWS=12 DRV_FIND='(more below),Quit' _drive '')" "menu: a short terminal says there is more"
+    assert_equals "1" "$(DRV_ROWS=12 DRV_FIND='Quit' _drive '\x1b[A')" "menu: and scrolls to it"
+    _teardown
+}
+
+test_pty_help_and_shortcuts() {
+    _setup
+    assert_equals "1|1" "$(DRV_FIND='HELP,Try these three' _drive '?')" "menu: ? explains the main menu"
+    assert_equals "1|2" "$(DRV_FIND='exactly the same contents,DUPLICATE DETECTION' _drive '3?x')" "menu: ? explains a submenu and goes back to it"
+    assert_matches '^[1-9]' "$(DRV_FIND='Dry run ON' _drive 'd')" "menu: D turns dry run on"
+    assert_equals "1|1" "$(DRV_FIND='UNDO LAST CHANGE,No undo log found' _drive 'u')" "menu: U is undo"
+    _teardown
+}
+
+test_pty_fix_what_health_found() {
+    command -v ffprobe >/dev/null 2>&1 || return 0
+    _setup
+    local name="One/one, & it's.mp4"
+    mkdir -p "$TEST_TMPDIR/lib/One" "$TEST_TMPDIR/lib/Two" "$TEST_TMPDIR/bin"
+    echo junk > "$TEST_TMPDIR/lib/$name"; echo trash > "$TEST_TMPDIR/lib/Two/two.mp4"
+    # stand-ins for Windows: note what would be opened
+    printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' > "$TEST_TMPDIR/bin/wslpath"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$VMGR_OPEN" >> "%s/opened"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/bin/powershell.exe"
+    chmod +x "$TEST_TMPDIR"/bin/*
+    assert_equals "1" "$(DRV_FIND='Nothing to go through yet' _drive 'lf')" "health fix: says when there was no check yet"
+    HOME="$TEST_TMPDIR" bash "$VMGR_ROOT/video-manager-ultimate.sh" health "$TEST_TMPDIR/lib" > "$TEST_TMPDIR/out" 2>&1
+    assert_contains "press L, then F" "$(cat "$TEST_TMPDIR/out")" "health: the command says how to fix them"
+    assert_equals "1|1|1" "$(DRV_FIND="FIX WHAT LIBRARY HEALTH FOUND,CANNOT BE READ (2),Opened in your player" \
+        DRV_PATH="$TEST_TMPDIR/bin" _drive 'lf11p')" "health fix: from the menu to playing a video"
+    assert_equals "$TEST_TMPDIR/lib/$name" "$(cat "$TEST_TMPDIR/opened" 2>/dev/null)" "health fix: the whole path is opened"
+    assert_equals "1|1|1" "$(DRV_FIND="Moved to the trash: one,CANNOT BE READ (1 of 1),to the trash?" _drive 'lf11ty')" "health fix: T trashes it and shows the next one"
+    assert_file_not_exists "$TEST_TMPDIR/lib/$name" "health fix: the file has moved"
+    _drive 'uy' >/dev/null
+    assert_file_exists "$TEST_TMPDIR/lib/$name" "health fix: U on the main menu brings it back"
+    assert_equals "1" "$(DRV_FIND='Compared from start to end' _drive 'lf1?')" "health fix: ? explains the screen"
     _teardown
 }

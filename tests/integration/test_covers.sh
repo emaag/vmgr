@@ -62,7 +62,7 @@ test_covers_videos_only() {
     mkdir -p "$TEST_TMPDIR/Cat/Empty"
     COVER_REQUIRE_VIDEOS=true
     local out; out=$(check_cover_art "$TEST_TMPDIR" 2>&1)
-    assert_contains "Checked 1 folders: 0 with a cover, 1 missing" "$out" "covers: only folders holding videos checked"
+    assert_contains "Checked 1 folder: 0 with a cover, 1 missing" "$out" "covers: only folders holding videos checked"
     _teardown
 }
 
@@ -182,6 +182,7 @@ test_covers_make_unreadable_video_without_thumbnail_fails_cleanly() {
 # ── Fetching from ThePornDB (curl is replaced; nothing goes over the network) ──
 
 _fetch_setup() {
+    TPDB_CACHE=(); TPDB_CHOSEN=(); TPDB_ASKED=0; TPDB_CHOOSE=false
     TEST_TMPDIR="$(mktemp -d)"
     LOG_DIR="$TEST_TMPDIR/logs"
     COVER_FILENAMES="folder.jpg"; COVER_CASE_INSENSITIVE=true; COVER_LEAF_ONLY=true
@@ -271,4 +272,51 @@ test_covers_fetch_adds_a_missing_back_in_nested_folders() {
     assert_equals "mine" "$(cat "$d/folder.jpg")" "covers fetch: existing front kept"
     assert_contains "b0.jpg" "$(cat "$d/2.jpg" 2>/dev/null)" "covers fetch: back added beside an existing front"
     _fetch_teardown
+}
+
+test_covers_fetch_stops_after_a_rate_limit() {
+    _fetch_setup
+    mkdir -p "$TEST_TMPDIR/lib/Other"; touch "$TEST_TMPDIR/lib/Other/folder.jpg"
+    FAKE_CODE=429
+    local out; out=$(_run_fetch)
+    assert_equals "1" "$(grep -c 'too many requests' <<< "$out")" "covers fetch: asks once, then stops for the backs too"
+    _fetch_teardown
+}
+
+test_covers_summary_counts() {
+    _setup
+    check_cover_art "$TEST_TMPDIR" >/dev/null 2>&1
+    assert_equals "3:1:0" "${STATS[covers_checked]}:${STATS[covers_missing]}:${STATS[covers_made]:-0}" "covers: counts reach the summary"
+    _teardown
+}
+
+test_covers_menu_check_offers_to_create() {
+    _setup
+    local out
+    out="$(HOME="$TEST_TMPDIR" bash -c '
+        root="$1"; dir="$2"
+        for m in core platform logging utils theme covers ui; do source "$root/lib/$m.sh"; done >/dev/null 2>&1
+        get_directory_input() { TARGET_FOLDER="$dir"; }
+        ui_pause() { :; }
+        _cover_make_one() { echo "MADE ${1##*/}"; }
+        ffmpeg() { :; }; ffprobe() { :; }
+        COVER_FETCH=false
+        _handle_covers_choice 1 <<< y; echo "=== no"; _handle_covers_choice 1 <<< n' _ "$VMGR_ROOT" "$TEST_TMPDIR" 2>&1)"
+    assert_contains "MADE Lacks" "${out%%=== no*}" "covers menu: a check offers to create what is missing"
+    assert_contains "Covers created" "${out%%=== no*}" "covers menu: the summary says so"
+    assert_not_contains "MADE" "${out#*=== no}" "covers menu: answering no creates nothing"
+    assert_contains "Covers missing" "${out#*=== no}" "covers menu: and the summary shows what is missing"
+    assert_not_contains "Nothing to report" "$out" "covers menu: never \"Nothing to report\""
+    _teardown
+}
+
+test_picker_starts_on_the_same_number() {
+    command -v jq >/dev/null 2>&1 || { assert_equals 1 1 "picker: skipped (no jq)"; return; }
+    local start TPDB_PICK_NAME="full/Some Series 16"
+    local -a TPDB_PICK=('{"title":"Some Series 9"}' '{"title":"Some Series 19"}' '{"title":"Some Serie 16"}')
+    _tpdb_pick_start start; assert_equals "3" "$start" "picker: part 16, not the first in the list"
+    TPDB_PICK_NAME="Some Series 7"; _tpdb_pick_start start; assert_equals "S" "$start" "picker: none of these when the part is missing"
+    TPDB_PICK_NAME="Some Series 09 (2020)"; _tpdb_pick_start start; assert_equals "1" "$start" "picker: leading zeros and the year do not count"
+    TPDB_PICK=('{"title":"Heat 2"}' '{"title":"Heat"}'); TPDB_PICK_NAME="Heat"
+    _tpdb_pick_start start; assert_equals "2" "$start" "picker: no number is not part 2"
 }

@@ -728,7 +728,8 @@ test_names_with_quotes_and_backslashes_are_found() {
     echo "b" > "$D1/Movies/back\\slash.mp4"
     catalog_drive "$D1" true >/dev/null 2>&1
     assert_contains 'say "hello" now.mp4' "$(search_catalog 'say "hello"' all 2>&1 | _strip)" "search: a term with a quote still matches"
-    assert_contains 'back\slash.mp4' "$(search_catalog 'back\slash' all 2>&1 | _strip)" "search: a term with a backslash still matches"
+    # a backslash separates folders on Windows, so no file name can hold one there
+    on_windows_shell || assert_contains 'back\slash.mp4' "$(search_catalog 'back\slash' all 2>&1 | _strip)" "search: a term with a backslash still matches"
     # and a rescan recognises the file instead of treating it as new
     reset_statistics
     catalog_drive "$D1" true >/dev/null 2>&1
@@ -805,5 +806,17 @@ test_the_duplicate_report_caps_the_groups_it_prints_but_counts_them_all() {
     DUPLICATE_REPORT_GROUPS=200
     out="$(show_duplicates_report 2>&1 | _strip)"
     assert_equals "2" "$(grep -c 'Group [0-9]' <<< "$out")" "report: both groups printed under the default cap"
+    _teardown
+}
+
+test_hashing_understands_binary_marks() {
+    _setup
+    # sha256sum on Windows prints "hash *name"
+    sha256sum() { [[ "$1" == -z && $# == 1 ]] && return 1; command sha256sum "$@"; }
+    xargs() { command xargs "$@" | sed -E 's/^([0-9a-f]{64})  /\1 */'; }
+    printf '%s\0' "$D1/Movies/Film A.mp4" > "$TEST_TMPDIR/list"
+    _catalog_hash_files "$TEST_TMPDIR/list" 1 >/dev/null 2>&1
+    unset -f sha256sum xargs
+    assert_equals "64" "$(printf '%s' "${CAT_HASHES["$D1/Movies/Film A.mp4"]:-}" | wc -c | tr -d ' ')" "hash: a *name line is read"
     _teardown
 }

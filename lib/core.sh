@@ -68,10 +68,27 @@ else
     readonly SYMBOL_BULLET="•"
     readonly SYMBOL_STAR="★"
     readonly SYMBOL_WARN="⚠"
-    readonly SYMBOL_INFO="ℹ"
+    readonly SYMBOL_INFO="i"
     readonly SYMBOL_FOLDER="📁"
     readonly SYMBOL_FILE="📄"
     readonly SYMBOL_VIDEO="🎬"
+fi
+
+# Names are cut by characters, which needs a UTF-8 locale. Cron and Git Bash start with
+# none, and "é" would be split in two.
+_vmgr_utf8() { local c=$'\xc3\xa9'; (( ${#c} == 1 )); }
+if ! _vmgr_utf8; then
+    _vmgr_lc_all="${LC_ALL-}"; _vmgr_lc_ctype="${LC_CTYPE-}"
+    unset LC_ALL
+    for _vmgr_loc in C.UTF-8 en_US.UTF-8 C.utf8; do
+        { export LC_CTYPE="$_vmgr_loc"; } 2>/dev/null
+        _vmgr_utf8 && break
+    done
+    if ! _vmgr_utf8; then
+        if [[ -n "$_vmgr_lc_ctype" ]]; then LC_CTYPE="$_vmgr_lc_ctype"; else unset LC_CTYPE; fi
+        [[ -n "$_vmgr_lc_all" ]] && export LC_ALL="$_vmgr_lc_all"
+    fi
+    unset _vmgr_lc_all _vmgr_lc_ctype _vmgr_loc
 fi
 
 # Configuration
@@ -127,7 +144,7 @@ BATCH_SIZE=10 # Process files in batches
 PAUSE_BETWEEN_BATCHES=false # Pause between batches
 
 # Subtitle generation configuration
-WHISPER_MODEL="base"  # tiny, base, small, medium, large
+WHISPER_MODEL="small" # tiny, base, small, medium, large, turbo, auto
 SUBTITLE_FORMAT="srt" # srt, vtt, txt, json
 SUBTITLE_LANGUAGE="auto" # auto or language code (en, es, fr, etc.)
 SUBTITLE_SUFFIX=".srt"
@@ -204,6 +221,8 @@ COVER_WIDTH=640                # Width of a created cover in pixels (0 = origina
 COVER_QUALITY=3                # ffmpeg JPEG quality, 2 (best) to 31
 COVER_FETCH=""                 # true: get covers from ThePornDB; empty: menu uses it if a token exists
 COVER_BACK_FILENAME="2.jpg"    # Name of a fetched back cover
+MOVIE_NAME_PATTERN="{title} ({year})"  # Folder name `movie-rename` gives; also {studio}
+HEALTH_MIN_HEIGHT=720          # Videos below this height (and its 16:9 width) count as low resolution
 MUSIC_PATTERN="{albumartist}/{album}/{track} - {title}"  # Where `music` puts a file (/ starts a folder)
 MUSIC_DEST=""                  # Root of the organized library (default: the scanned folder)
 DUPLICATE_REPORT_GROUPS=200 # Groups the duplicate report prints (the summary always counts all)
@@ -231,6 +250,18 @@ STATS[catalog_updated]=0
 STATS[catalog_removed]=0
 STATS[catalog_unchanged]=0
 STATS[files_skipped]=0
+STATS[covers_checked]=0
+STATS[covers_missing]=0
+STATS[covers_backless]=0
+STATS[covers_made]=0
+STATS[covers_backs]=0
+STATS[movies_checked]=0
+STATS[movies_info]=0
+STATS[movies_renamed]=0
+STATS[movies_nomatch]=0
+STATS[movies_unclear]=0
+STATS[movies_problems]=0
+STATS[gallery_movies]=0
 STATS[errors]=0
 STATS[duplicates_found]=0
 STATS[space_saved]=0
@@ -248,6 +279,9 @@ OS_TYPE=""  # Will be set by platform.sh
 ################################################################################
 # HELPER FUNCTIONS - Common utilities to reduce code duplication
 ################################################################################
+
+# plural N ONE [MANY]: "1 file", "2 files"
+plural() { if (( $1 == 1 )); then printf '%s %s' "$1" "$2"; else printf '%s %s' "$1" "${3:-${2}s}"; fi; }
 
 # Toggle a boolean variable between true and false
 # Args: $1 - variable name (without $)
@@ -350,7 +384,31 @@ undo_record() {
     if [[ -z "$UNDO_CURRENT_LOG" || ! -f "$UNDO_CURRENT_LOG" ]]; then
         _undo_start_log || return 0
     fi
-    printf '%s|%s\n' "$1" "$2" >> "$UNDO_CURRENT_LOG"
+    printf '%s\x1f%s\n' "$1" "$2" >> "$UNDO_CURRENT_LOG"
+}
+
+# undo_split LINE: read one undo log line into UNDO_SRC and UNDO_DST. Fields are
+# separated by the unit separator, which file names do not use. Logs from before that
+# used "|": when a name holds one too, pick the split whose new path exists.
+undo_split() {
+    local line="$1" left right
+    if [[ "$line" == *$'\x1f'* ]]; then
+        UNDO_SRC="${line%%$'\x1f'*}"; UNDO_DST="${line#*$'\x1f'}"
+        return 0
+    fi
+    UNDO_SRC="${line%%|*}"; UNDO_DST="${line#*|}"
+    left="$UNDO_SRC"; right="$UNDO_DST"
+    while [[ "$right" == *"|"* && ! -e "$right" ]]; do
+        left+="|${right%%|*}"; right="${right#*|}"
+    done
+    [[ -e "$right" ]] && { UNDO_SRC="$left"; UNDO_DST="$right"; }
+    return 0
+}
+
+# Print the new path of every entry in an undo log
+undo_log_dests() {
+    local line
+    while IFS= read -r line; do undo_split "$line"; printf '%s\n' "$UNDO_DST"; done < <(grep -v '^#' "$1")
 }
 
 # Number of changes recorded in the current undo log.
@@ -384,6 +442,20 @@ trash_file() {
     mv -- "$file" "$dest" 2>/dev/null || return 1
     undo_record "$file" "$dest"
     TRASH_LAST_DEST="$dest"
+}
+
+# move_exact FROM TO: rename a file or folder; TO must be free. A change of upper/lower
+# case only goes through a temporary name, which Windows drives need.
+move_exact() {
+    local from="$1" to="$2" tmp
+    [[ "$from" == "$to" ]] && return 0
+    if [[ -e "$to" ]]; then
+        [[ "$from" -ef "$to" ]] || return 1
+        tmp="$to.vmgr-$$"
+        mv -- "$from" "$tmp" && mv -- "$tmp" "$to"
+        return
+    fi
+    mv -- "$from" "$to"
 }
 
 # Remove now-empty folders left in a trash after files were restored from it.
@@ -440,14 +512,17 @@ run_menu_loop() {
     local handler_func="$2"
     local reset_stats="${3:-true}"
 
+    declare -F ui_draw >/dev/null && unset "UI_MENU_LAST[$menu_func]"   # start at the top
+
     while true; do
         # Display the menu
-        "$menu_func"
+        if declare -F ui_draw >/dev/null; then UI_HELP_KEY=1 ui_draw "$menu_func"; else "$menu_func"; fi
 
         # Read user choice: one keypress when the theme module is loaded
         if [[ "$(type -t ui_read_choice)" == "function" ]]; then
             ui_read_choice choice || break
             [[ "$choice" == ESC ]] && choice=b
+            if [[ "$choice" == '?' ]] && declare -F ui_help >/dev/null; then ui_help "$menu_func"; continue; fi
         else
             read -r choice || break
         fi
@@ -466,7 +541,7 @@ run_menu_loop() {
                     echo "Invalid option"
                 fi
                 # On a terminal the message flashes and the menu redraws; elsewhere wait
-                if [[ -t 0 && -t 1 ]]; then sleep 1; else pause_for_key; fi
+                if [[ -t 0 && -t 1 ]] && declare -F ui_flash >/dev/null; then ui_flash 1; else pause_for_key; fi
                 ;;
         esac
 
@@ -511,6 +586,18 @@ reset_statistics() {
     STATS[catalog_removed]=0
     STATS[catalog_unchanged]=0
     STATS[files_skipped]=0
+    STATS[covers_checked]=0
+    STATS[covers_missing]=0
+    STATS[covers_backless]=0
+    STATS[covers_made]=0
+    STATS[covers_backs]=0
+    STATS[movies_checked]=0
+    STATS[movies_info]=0
+    STATS[movies_renamed]=0
+    STATS[movies_nomatch]=0
+    STATS[movies_unclear]=0
+    STATS[movies_problems]=0
+    STATS[gallery_movies]=0
     STATS[errors]=0
     STATS[duplicates_found]=0
     STATS[space_saved]=0
@@ -519,6 +606,7 @@ reset_statistics() {
     STATS[subtitles_translated]=0
     STATS[subtitles_no_speech]=0
     STATS[low_confidence_count]=0
+    SUBTITLE_CARD_COVERAGE=""
 }
 
 # Module loaded successfully

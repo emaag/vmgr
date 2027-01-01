@@ -285,7 +285,7 @@ test_only_galleries_is_reported_and_leaves_no_empty_folder() {
     out="$(download_subreddit_images "galleryonly" "$OUT" 5 2>&1)" || rc=$?
     assert_equals "1" "$rc" "galleries only: reported as a failure, not a success"
     assert_contains "Nothing was downloaded" "$out" "galleries only: says nothing was downloaded"
-    assert_contains "gallery post(s) were skipped" "$out" "galleries only: says why"
+    assert_contains "1 gallery post skipped" "$out" "galleries only: says why"
     assert_file_not_exists "$OUT" "galleries only: no empty folder"
     _dl_teardown
 }
@@ -434,7 +434,7 @@ test_write_credentials_creates_a_private_file() {
     assert_contains "REDDIT_CLIENT_ID=\"$GOOD_ID\"" "$(cat "$REDDIT_CONFIG_FILE")" "write: the id is saved"
     assert_contains "REDDIT_CLIENT_SECRET=\"$GOOD_SECRET\"" "$(cat "$REDDIT_CONFIG_FILE")" "write: the secret is saved"
     local mode; mode="$(stat -c '%a' "$REDDIT_CONFIG_FILE" 2>/dev/null || stat -f '%Lp' "$REDDIT_CONFIG_FILE")"
-    assert_equals "600" "$mode" "write: readable only by the owner"
+    on_windows_shell || assert_equals "600" "$mode" "write: readable only by the owner"
     assert_equals "0" "$(ls "$TEST_TMPDIR" | grep -c 'conf\.')" "write: no temp file is left behind"
     _cfg_teardown
 }
@@ -527,4 +527,99 @@ test_batch_with_no_valid_names_fails() {
     assert_equals "1" "$rc" "batch: no valid names fails"
     assert_contains "No valid subreddit names" "$out" "batch: says why"
     _dl_teardown
+}
+
+test_extract_media_uses_reddits_copy_of_an_embed() {
+    local j='{"data":{"children":[
+      {"data":{"id":"rg1","url":"https://www.redgifs.com/watch/x","domain":"redgifs.com","preview":{"reddit_video_preview":{"fallback_url":"https://v.redd.it/abc/CMAF_720.mp4?source=fallback"}}}},
+      {"data":{"id":"q1","url":"https://preview.redd.it/a.jpg?width=640","domain":"preview.redd.it"}},
+      {"data":{"id":"xp","url":"https://v.redd.it/zz","domain":"v.redd.it","is_video":false,"crosspost_parent_list":[{"is_video":true,"secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/zz/CMAF_480.mp4"}}}]}},
+      {"data":{"id":"yt","url":"https://www.youtube.com/watch?v=1","domain":"www.youtube.com"}},
+      {"data":{"id":"tx","url":"https://reddit.com/x","domain":"self.x","is_self":true}}]}}'
+    local out; out="$(_reddit_extract_media <<< "$j")"
+    assert_contains '{"kind":"reddit_video","id":"rg1","url":"https://v.redd.it/abc/CMAF_720.mp4"}' "$out" "extract: RedGifs link uses Reddit's copy"
+    assert_contains '"id":"q1"' "$out" "extract: image link with a query string"
+    assert_contains 'https://v.redd.it/zz/CMAF_480.mp4' "$out" "extract: crossposted Reddit video"
+    assert_equals "youtube.com" "$(_reddit_other_sites rg1 q1 xp <<< "$j")" "other sites: names what was left out, not text posts"
+}
+
+test_reddit_save_leaves_no_partial_file() {
+    local d rc=0; d="$(mktemp -d)"
+    ( # subshell: other tests have their own curl stand-in
+        curl() { local p="" a; for a in "$@"; do [[ "$p" == -o ]] && echo half > "$a"; p="$a"; done; return 28; }
+        _reddit_save https://x/y.jpg "$d/y.jpg"
+    ) || rc=$?
+    assert_equals "1" "$rc" "save: a stalled download fails"
+    assert_equals "0" "$(ls "$d" | wc -l | tr -d ' ')" "save: and leaves nothing behind"
+    rm -rf "$d"
+}
+
+test_extract_media_gifs_and_saved_copies() {
+    local pv='"preview":{"images":[{"source":{"url":"https://e/s.png?s=1"},"variants":{"gif":{"source":{"url":"https://e/g.gif?s=1"}},"mp4":{"source":{"url":"https://e/g.gif?format=mp4"}}}}]}'
+    local still='"preview":{"images":[{"source":{"url":"https://e/s.png?s=1"}}]}'
+    local j='{"data":{"children":[
+      {"data":{"id":"g1","url":"https://i.redd.it/a.gif",'"$pv"'}},
+      {"data":{"id":"g2","url":"https://i.imgur.com/b.gifv",'"$pv"'}},
+      {"data":{"id":"g3","url":"https://giphy.com/gifs/c",'"$pv"'}},
+      {"data":{"id":"g4","url":"https://i.imgur.com/d.gif",'"$still"'}},
+      {"data":{"id":"p1","url":"https://imgur.com/AbC12",'"$still"'}},
+      {"data":{"id":"yt","url":"https://youtu.be/x",'"$still"'}}]}}'
+    local out; out="$(_reddit_extract_media <<< "$j" | jq -r '[.id, .url, (.name // "-"), ([.alt[]?.ext] | join(","))] | join(" ")')"
+    assert_equals "g1 https://i.redd.it/a.gif - gif,mp4
+g2 https://i.imgur.com/b.mp4 - mp4,gif
+g3 https://e/g.gif?s=1 g3.gif mp4
+g4 https://i.imgur.com/d.gif - 
+p1 https://e/s.png?s=1 p1.png " "$out" "extract: GIFs with Reddit's copies; no still for a GIF or a video link"
+}
+
+test_download_falls_back_to_reddits_copy() {
+    local d out; d="$(mktemp -d)"
+    out="$( # subshell: other tests have their own curl stand-in
+        curl() { local p="" a f="" u=""; for a in "$@"; do [[ "$p" == -o ]] && f="$a"; p="$a"; u="$a"; done
+                 echo data > "$f"; if [[ "$u" == *gone* ]]; then printf '302 text/html'; else printf '200 image/gif'; fi; }
+        i='{"kind":"gifv","id":"x","url":"https://h/gone.mp4","alt":[{"url":"https://e/gone2","ext":"mp4"},{"url":"https://e/ok","ext":"gif"}]}'
+        _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"
+        _reddit_download_item "$i" "$d" >/dev/null 2>&1; echo "$?"; ls "$d" )"
+    assert_equals $'0\n2\ngone.gif' "$out" "download: dead original falls back, is named by type, and is not fetched twice"
+    rm -rf "$d"
+}
+
+_hist_run() { # DIR [MAX]: a download with made-up posts and files
+    ( _reddit_fetch_listing() { PAGES=$(( ${PAGES:-0} + 1 )); echo x >> "$HD/pages"; REDDIT_HTTP_STATUS=200; REDDIT_RESPONSE="{}"; }
+      _reddit_get_access_token() { REDDIT_ACCESS_TOKEN=t; }
+      _reddit_extract_media() { local n; for n in 1 2 3 4 5; do echo "{\"kind\":\"image\",\"id\":\"p$n\",\"url\":\"https://i.redd.it/f$n.jpg\"}"; done; }
+      _reddit_other_sites() { :; }
+      _reddit_next_cursor() { [[ "$(wc -l < "$HD/pages")" -lt 3 ]] && echo t3_next; }
+      _reddit_download_item() { local u; u="$(jq -r .url <<< "$1")"; [[ -f "$2/${u##*/}" ]] && return 2; echo d > "$2/${u##*/}"; }
+      REDDIT_RATE_LIMIT_DELAY=0; REDDIT_HISTORY_FILE="$HD/history"
+      download_subreddit_images somesub "$1" "${2:-100}" new 2>&1 )
+}
+test_history_skips_what_was_deleted() {
+    HD="$(mktemp -d)"
+    _hist_run "$HD/out" >/dev/null
+    assert_equals "5" "$(ls "$HD/out" | wc -l | tr -d ' ')" "history: first run saves everything once"
+    assert_equals "5" "$(wc -l < "$HD/history" | tr -d ' ')" "history: and remembers it"
+    rm -f "$HD/out/f2.jpg" "$HD/pages"
+    _hist_run "$HD/out" >/dev/null
+    assert_file_not_exists "$HD/out/f2.jpg" "history: a deleted file is not fetched again"
+    rm -f "$HD/pages"; REDDIT_STOP_AT_KNOWN=true; _hist_run "$HD/out" >/dev/null; REDDIT_STOP_AT_KNOWN=false
+    assert_equals "1" "$(wc -l < "$HD/pages" | tr -d ' ')" "history: an update stops at a page with nothing new"
+    rm -f "$HD/pages"; REDDIT_AGAIN=true; _hist_run "$HD/out" >/dev/null; REDDIT_AGAIN=false
+    assert_file_exists "$HD/out/f2.jpg" "history: --again fetches it"
+    rm -f "$HD/pages"; _hist_run "$HD/other" 2 >/dev/null
+    assert_equals "2" "$(ls "$HD/other" | wc -l | tr -d ' ')" "history: another folder starts afresh, and the limit holds"
+    rm -rf "$HD"
+}
+
+test_favorites_are_kept() {
+    local d; d="$(mktemp -d)"
+    ( REDDIT_FAVORITES_FILE="$d/fav"
+      reddit_favorites_edit add "r/One, two,bad!name one" >/dev/null 2>&1
+      reddit_favorites_edit remove "TWO" >/dev/null 2>&1
+      reddit_favorites_list > "$d/out"
+      download_subreddits_batch() { echo "$*|$REDDIT_STOP_AT_KNOWN" > "$d/call"; }
+      reddit_update_favorites /base 7 >/dev/null 2>&1 )
+    assert_equals "One" "$(cat "$d/out")" "favourites: added once, removed ignoring case"
+    assert_equals "/base 7 One  new|true" "$(cat "$d/call")" "favourites: an update asks for the newest"
+    rm -rf "$d"
 }

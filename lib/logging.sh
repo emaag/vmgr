@@ -166,8 +166,10 @@ end_operation() {
     local undo_n
     undo_n="$(undo_recorded_count)"
     if (( undo_n > 0 )); then
+        local how="Press U on the main menu to put them back."
+        [[ "${INTERACTIVE:-false}" == true ]] || how="Put them back with: $(basename "$0") --undo-organize"
         printf '  %s%s%s\n\n' "${UI_DIM:-$COLOR_CYAN}" \
-            "Undo: ${undo_n} change(s) recorded. Utilities > Undo Last Operation puts them back." "$COLOR_RESET"
+            "Undo: ${undo_n} change$( (( undo_n == 1 )) || echo s) recorded. $how" "$COLOR_RESET"
     fi
 
     log_message "OPERATION" "Completed: $CURRENT_OPERATION (Duration: ${minutes}m ${seconds}s)"
@@ -189,7 +191,26 @@ _print_summary_card() {
     [[ ${STATS[catalog_removed]:-0}       -gt 0 ]] && rows+=("Removed from catalog" "${STATS[catalog_removed]}")
     [[ ${STATS[catalog_unchanged]:-0}     -gt 0 ]] && rows+=("Unchanged" "${STATS[catalog_unchanged]}")
     [[ ${STATS[files_skipped]:-0}         -gt 0 ]] && rows+=("Files skipped" "${STATS[files_skipped]}")
+    local made="created" added="added"
+    [[ "${DRY_RUN:-false}" == true ]] && { made="to create"; added="to add"; }
+    [[ ${STATS[movies_checked]:-0}        -gt 0 ]] && rows+=("Movies checked" "${STATS[movies_checked]}")
+    [[ ${STATS[movies_info]:-0}           -gt 0 ]] && rows+=("Details $([[ $made == created ]] && echo saved || echo "to save")" "${STATS[movies_info]}")
+    [[ ${STATS[movies_renamed]:-0}        -gt 0 ]] && rows+=("Movies $([[ $made == created ]] && echo renamed || echo "to rename")" "${STATS[movies_renamed]}")
+    [[ ${STATS[movies_nomatch]:-0}        -gt 0 ]] && rows+=("No match found" "${STATS[movies_nomatch]}")
+    [[ ${STATS[movies_unclear]:-0}        -gt 0 ]] && rows+=("Unclear matches" "${STATS[movies_unclear]}")
+    [[ ${STATS[movies_problems]:-0}       -gt 0 ]] && rows+=("Things to look at" "${STATS[movies_problems]}")
+    [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("Folders checked" "${STATS[covers_checked]}")
+    [[ ${STATS[covers_made]:-0}           -gt 0 ]] && rows+=("Covers $made" "${STATS[covers_made]}")
+    [[ ${STATS[covers_backs]:-0}          -gt 0 ]] && rows+=("Back covers $added" "${STATS[covers_backs]}")
+    [[ ${STATS[gallery_movies]:-0}        -gt 0 ]] && rows+=("Posters on the wall" "${STATS[gallery_movies]}")
+    [[ ${STATS[covers_checked]:-0}        -gt 0 ]] && rows+=("%With a cover" "$(( STATS[covers_checked] - STATS[covers_missing] ))/${STATS[covers_checked]}")
+    [[ ${STATS[covers_missing]:-0}        -gt 0 ]] && rows+=("Covers missing" "${STATS[covers_missing]}")
     [[ ${STATS[subtitles_generated]:-0}   -gt 0 ]] && rows+=("Subtitles generated" "${STATS[subtitles_generated]}")
+    # One video: "4 cues, 0:02 to 0:15 of 21:30" and maybe "No clear speech in 0:15 to 21:30"
+    if [[ "${SUBTITLE_CARD_COVERAGE:-}" =~ ^([0-9]+)\ cues?,\ ([^$'\n']+) ]]; then
+        rows+=("Subtitle lines" "${BASH_REMATCH[1]}" "Speech heard" "${BASH_REMATCH[2]}")
+        [[ "$SUBTITLE_CARD_COVERAGE" == *"No clear speech in "* ]] && rows+=("No clear speech" "${SUBTITLE_CARD_COVERAGE##*No clear speech in }")
+    fi
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")
     [[ ${STATS[subtitles_no_speech]:-0}   -gt 0 ]] && rows+=("No speech found" "${STATS[subtitles_no_speech]}")
     [[ ${STATS[low_confidence_count]:-0}  -gt 0 ]] && rows+=("Low confidence" "${STATS[low_confidence_count]}")

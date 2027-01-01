@@ -255,6 +255,9 @@ music_organize() {
     local f
     while IFS= read -r -d '' f; do files+=("$f")
     done < <(find "$directory" -type f ! -path "*/${VMGR_TRASH_DIR:-.vmgr-trash}/*" \( "${names[@]:1}" \) -print0 | sort -z)
+    local -a LOCAL_FILES=("${files[@]}")
+    drop_online_only "$directory" "audio file"
+    files=("${LOCAL_FILES[@]}")
 
     if (( ${#files[@]} == 0 )); then
         echo -e "${COLOR_BOLD}No audio files found in $directory${COLOR_RESET}"

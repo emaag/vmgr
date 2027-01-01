@@ -116,6 +116,86 @@ test_subtitles_fix_punctuation_only_touches_text() {
     _teardown
 }
 
+test_subtitles_fix_punctuation_keeps_wrapped_lines_lowercase() {
+    _setup
+    printf '1\n00:00:01,000 --> 00:00:02,000\ntake a seat and make\nyourself comfortable.\n\n2\n00:00:03,000 --> 00:00:04,000\nthanks, but\n\n3\n00:00:05,000 --> 00:00:06,000\nnot now...\n\n4\n00:00:07,000 --> 00:00:08,000\nmaybe later\n' > "$TEST_TMPDIR/p.srt"
+    fix_punctuation "$TEST_TMPDIR/p.srt" >/dev/null 2>&1
+    local out; out="$(grep '^[A-Za-z]' "$TEST_TMPDIR/p.srt" | tr '\n' '|')"
+    assert_equals "Take a seat and make|yourself comfortable.|Thanks, but|not now...|maybe later|" "$out" \
+        "punctuation: only sentence starts are capitalised"
+    _teardown
+}
+
+test_subtitles_threads_use_real_cores() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/cpu"
+    printf '#!/bin/sh\nprintf "# CORE,SOCKET\\n0,0\\n0,0\\n1,0\\n1,0\\n2,0\\n2,0\\n3,0\\n3,0\\n"\n' > "$TEST_TMPDIR/cpu/lscpu"
+    chmod +x "$TEST_TMPDIR/cpu/lscpu"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/cpu:$PATH"
+    assert_equals "4" "$(_subtitle_threads)" "threads: real cores, not hyper-threads"
+    assert_equals "2" "$(SUBTITLE_PARALLEL_JOBS=2 _subtitle_threads)" "threads: shared between parallel jobs"
+    assert_equals "1" "$(SUBTITLE_PARALLEL_JOBS=8 _subtitle_threads)" "threads: at least one"
+    assert_equals "6" "$(SUBTITLE_THREADS=6 _subtitle_threads)" "threads: override wins"
+    export PATH="$saved"
+    _teardown
+}
+
+test_subtitles_auto_model() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/probe"
+    printf '#!/bin/sh\necho "${MOCK_DURATION}"\n' > "$TEST_TMPDIR/probe/ffprobe"
+    chmod +x "$TEST_TMPDIR/probe/ffprobe"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/probe:$PATH"
+    assert_equals "small" "$(MOCK_DURATION=300.5 _auto_model_for v.mp4)" "auto model: small for a short video"
+    assert_equals "base" "$(MOCK_DURATION=9000 _auto_model_for v.mp4)" "auto model: base over 2 hours"
+    assert_equals "small" "$(MOCK_DURATION=N/A _auto_model_for v.mp4)" "auto model: small when the length is unknown"
+    export PATH="$saved"
+    _teardown
+}
+
+test_subtitles_coverage_goes_to_the_card_for_one_video() {
+    _setup; _setup_mock_whisper
+    mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/a.mp4"
+    printf '#!/bin/sh\necho 1290\n' > "$TEST_TMPDIR/mock_bin/ffprobe"; chmod +x "$TEST_TMPDIR/mock_bin/ffprobe"
+    SUBTITLE_CARD_COVERAGE=""
+    SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_contains "1 cue, 0:00 to 0:02 of 21:30" "$SUBTITLE_CARD_COVERAGE" "card: one video hands its coverage over"
+    touch "$TEST_TMPDIR/v/b.mp4" "$TEST_TMPDIR/v/c.mp4"; rm -f "$TEST_TMPDIR/v/a.srt"
+    SUBTITLE_CARD_COVERAGE=""
+    SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TEST_TMPDIR/v" base srt en false >/dev/null 2>&1
+    assert_equals "" "$SUBTITLE_CARD_COVERAGE" "card: several videos keep it per video"
+    _restore_path; _teardown
+}
+
+test_subtitles_turbo_does_not_translate() {
+    _setup; _setup_mock_whisper
+    mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/movie.mp4"
+    SUBTITLE_TRANSLATE=true
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" turbo srt auto false >/dev/null 2>&1
+    SUBTITLE_TRANSLATE=false
+    assert_contains "--model medium" "$(cat "$TEST_TMPDIR/args")" "turbo: medium is used for translation"
+    _restore_path; _teardown
+}
+
+test_subtitles_coverage() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/probe"
+    printf '#!/bin/sh\necho "${MOCK_DURATION}"\n' > "$TEST_TMPDIR/probe/ffprobe"
+    chmod +x "$TEST_TMPDIR/probe/ffprobe"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/probe:$PATH"
+    printf '1\n00:00:02,560 --> 00:00:04,480\na\n\n2\n00:00:14,860 --> 00:00:15,860\nb\n' > "$TEST_TMPDIR/a.srt"
+    printf 'WEBVTT\n\n00:01.000 --> 00:02.000\na\n\n01:00:00.000 --> 01:00:05.000\nb\n' > "$TEST_TMPDIR/a.vtt"
+    assert_equals $'2 cues, 0:02 to 0:15 of 21:30\nNo clear speech in 0:15 to 21:30' \
+        "$(MOCK_DURATION=1290.0 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: long tail without speech is named"
+    assert_equals "2 cues, 0:02 to 0:15 of 0:20" \
+        "$(MOCK_DURATION=20.5 _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: short video has no gap line"
+    assert_equals $'2 cues, 0:01 to 1:00:05 of 1:00:10\nNo clear speech in 0:02 to 1:00:00' \
+        "$(MOCK_DURATION=3610 _subtitle_coverage "$TEST_TMPDIR/a.vtt" vtt v.mp4)" "coverage: vtt, gap in the middle"
+    assert_equals "" "$(MOCK_DURATION=N/A _subtitle_coverage "$TEST_TMPDIR/a.srt" srt v.mp4)" "coverage: silent when the length is unknown"
+    export PATH="$saved"
+    _teardown
+}
+
 test_subtitles_tidy_timing() {
     _setup
     command -v perl >/dev/null || { assert_equals "1" "1" "tidy timing skipped (no perl)"; _teardown; return; }

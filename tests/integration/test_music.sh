@@ -374,3 +374,42 @@ test_auto_does_not_hash_and_leaves_a_nohash_catalog_unchanged() {
     assert_not_contains "updated" "$out" "auto: a catalog scanned without hashes is not rescanned for hashes"
     _teardown
 }
+
+_rename_plan() { # DIR PLAN: rename old.mp4 to new.mp4
+    printf '# source-root: %s\n# dest-root: %s\n# type: rename\n# cleanup-empty: no\nold.mp4\tnew.mp4\n' "$1" "$1" > "$2"
+}
+
+test_auto_dry_run_keeps_a_pending_plan() {
+    _auto_setup
+    mkdir -p "$PLAN_DIR/pending" "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4"
+    _rename_plan "$TEST_TMPDIR/p" "$PLAN_DIR/pending/r.plan"
+    AUTO_TASKS=""; DRY_RUN=true
+    auto_run "$LIB" >/dev/null 2>&1
+    DRY_RUN=false
+    assert_file_exists "$PLAN_DIR/pending/r.plan" "auto --dry-run: pending plan is still pending"
+    assert_file_exists "$TEST_TMPDIR/p/old.mp4" "auto --dry-run: and not applied"
+    _teardown
+}
+
+test_auto_does_not_call_a_blocked_plan_done() {
+    _auto_setup
+    mkdir -p "$PLAN_DIR/pending" "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4" "$TEST_TMPDIR/p/new.mp4"
+    _rename_plan "$TEST_TMPDIR/p" "$PLAN_DIR/pending/r.plan"
+    AUTO_TASKS=""
+    auto_run "$LIB" >/dev/null 2>&1; local rc=$?
+    assert_equals "1" "$rc" "auto: blocked moves are not a success"
+    assert_file_exists "$PLAN_DIR/blocked/r.plan" "auto: blocked plan kept apart"
+    assert_file_not_exists "$PLAN_DIR/done/r.plan" "auto: blocked plan is not done"
+    _teardown
+}
+
+test_music_dest_does_not_redirect_a_rename_plan() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4"
+    _rename_plan "$TEST_TMPDIR/p" "$TEST_TMPDIR/r.plan"
+    MUSIC_DEST="$TEST_TMPDIR/music"
+    plan_apply "$TEST_TMPDIR/r.plan" >/dev/null 2>&1
+    MUSIC_DEST=""
+    assert_file_exists "$TEST_TMPDIR/p/new.mp4" "plan-apply: a video stays in its folder with --music-dest set"
+    _teardown
+}

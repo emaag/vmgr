@@ -16,33 +16,156 @@
 #
 ################################################################################
 
+# ── Preferences ──────────────────────────────────────────────────────────────
+# How vmgr looks is remembered on its own, apart from the settings profiles:
+# theme, covers (on/off) and library (the folder the home screen describes).
+UI_PREFS_FILE="${UI_PREFS_FILE:-$HOME/.config/vmgr/look}"
+
+# ui_pref KEY: print a saved preference
+ui_pref() { sed -n "s/^$1=//p" "$UI_PREFS_FILE" 2>/dev/null | tail -n 1; }
+
+# ui_pref_set KEY VALUE
+ui_pref_set() {
+    local rest tmp
+    mkdir -p "${UI_PREFS_FILE%/*}" 2>/dev/null && tmp="$(mktemp "$UI_PREFS_FILE.XXXXXX" 2>/dev/null)" || return 1
+    rest="$(grep -v "^$1=" "$UI_PREFS_FILE" 2>/dev/null)"
+    { [[ -n "$rest" ]] && printf '%s\n' "$rest"; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+    mv -f -- "$tmp" "$UI_PREFS_FILE"
+}
+
 # ── Palette ──────────────────────────────────────────────────────────────────
 # 256-color when the terminal advertises it, otherwise the 16-color codes core.sh
 # already defines. In plain mode (NO_COLOR) every one of these is empty.
-if [[ -n "${_VM_NC+x}" ]]; then
-    UI_ACCENT=""; UI_TITLE=""; UI_OK=""; UI_WARN=""; UI_ERR=""; UI_DIM=""
-    UI_CHIP=""; UI_CHIP_TOGGLE=""; UI_CHIP_BACK=""
-elif [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; then
-    UI_ACCENT=$'\033[38;5;81m'
-    UI_TITLE=$'\033[1;38;5;222m'
-    UI_OK=$'\033[38;5;114m'
-    UI_WARN=$'\033[38;5;215m'
-    UI_ERR=$'\033[38;5;203m'
-    UI_DIM=$'\033[38;5;245m'
-    UI_CHIP=$'\033[1;38;5;16;48;5;81m'
-    UI_CHIP_TOGGLE=$'\033[1;38;5;16;48;5;215m'
-    UI_CHIP_BACK=$'\033[1;38;5;16;48;5;245m'
-else
-    UI_ACCENT="$COLOR_BRIGHT_CYAN"
-    UI_TITLE="$COLOR_BRIGHT_YELLOW"
-    UI_OK="$COLOR_BRIGHT_GREEN"
-    UI_WARN="$COLOR_YELLOW"
-    UI_ERR="$COLOR_RED"
-    UI_DIM=$'\033[2m'
-    UI_CHIP=$'\033[1;30;46m'
-    UI_CHIP_TOGGLE=$'\033[1;30;43m'
-    UI_CHIP_BACK=$'\033[1;30;47m'
-fi
+UI_THEMES=(ocean neon cherry midnight gold plain)
+UI_THEME=""
+UI_GRADIENT=()          # colors the header title runs through
+
+_ui_rich() { [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || "${TERM:-}" == *256color* ]]; }
+
+# Put a theme's colors in UI_P: accent title ok warn err dim, then its gradient
+_ui_theme_colors() {
+    case "$1" in
+        ocean)    UI_P=(81 222 114 215 203 245  81 117 153 189 222) ;;
+        neon)     UI_P=(213 87 84 227 197 246  199 205 213 177 141 105 87) ;;
+        cherry)   UI_P=(204 224 151 216 196 244  197 204 211 218 224) ;;
+        midnight) UI_P=(105 189 115 180 174 243  63 99 105 147 189) ;;
+        gold)     UI_P=(220 230 150 208 167 244  172 178 214 220 229) ;;
+        *) return 1 ;;
+    esac
+}
+
+# ui_set_theme NAME: switch the colors of everything drawn from now on. Returns 1 for
+# a name that does not exist.
+ui_set_theme() {
+    local name="${1:-ocean}" UI_P=()
+    [[ " ${UI_THEMES[*]} " == *" $name "* ]] || return 1
+    UI_THEME="$name"
+    UI_GRADIENT=()
+    if [[ -n "${_VM_NC+x}" ]]; then
+        UI_ACCENT=""; UI_TITLE=""; UI_OK=""; UI_WARN=""; UI_ERR=""; UI_DIM=""
+        UI_CHIP=""; UI_CHIP_TOGGLE=""; UI_CHIP_BACK=""
+    elif [[ "$name" == plain ]]; then
+        UI_ACCENT=""; UI_TITLE=$'\033[1m'; UI_OK=""; UI_WARN=""; UI_ERR=$'\033[1m'; UI_DIM=$'\033[2m'
+        UI_CHIP=$'\033[7m'; UI_CHIP_TOGGLE=$'\033[7m'; UI_CHIP_BACK=$'\033[7m'
+    elif _ui_rich; then
+        _ui_theme_colors "$name"
+        UI_ACCENT=$'\033[38;5;'"${UI_P[0]}m"
+        UI_TITLE=$'\033[1;38;5;'"${UI_P[1]}m"
+        UI_OK=$'\033[38;5;'"${UI_P[2]}m"
+        UI_WARN=$'\033[38;5;'"${UI_P[3]}m"
+        UI_ERR=$'\033[38;5;'"${UI_P[4]}m"
+        UI_DIM=$'\033[38;5;'"${UI_P[5]}m"
+        UI_CHIP=$'\033[1;38;5;16;48;5;'"${UI_P[0]}m"
+        UI_CHIP_TOGGLE=$'\033[1;38;5;16;48;5;'"${UI_P[3]}m"
+        UI_CHIP_BACK=$'\033[1;38;5;16;48;5;'"${UI_P[5]}m"
+        UI_GRADIENT=("${UI_P[@]:6}")
+    else
+        UI_ACCENT="$COLOR_BRIGHT_CYAN"
+        UI_TITLE="$COLOR_BRIGHT_YELLOW"
+        UI_OK="$COLOR_BRIGHT_GREEN"
+        UI_WARN="$COLOR_YELLOW"
+        UI_ERR="$COLOR_RED"
+        UI_DIM=$'\033[2m'
+        UI_CHIP=$'\033[1;30;46m'
+        UI_CHIP_TOGGLE=$'\033[1;30;43m'
+        UI_CHIP_BACK=$'\033[1;30;47m'
+    fi
+}
+ui_set_theme "$(ui_pref theme)" || ui_set_theme ocean
+
+# _ui_blend TEXT VAR: TEXT running through the theme's gradient, bold
+_ui_blend() {
+    local out="" i n=${#1} g=${#UI_GRADIENT[@]} c last=""
+    if (( g == 0 || n == 0 )); then printf -v "$2" '%s' "$UI_TITLE$1$COLOR_RESET"; return; fi
+    for (( i = 0; i < n; i++ )); do
+        c="${UI_GRADIENT[$(( i * g / n ))]}"
+        [[ "$c" != "$last" ]] && out+=$'\033[1;38;5;'"${c}m"
+        last="$c"; out+="${1:i:1}"
+    done
+    printf -v "$2" '%s' "$out$COLOR_RESET"
+}
+
+# _ui_swatch NAME: a strip of the theme's colors
+_ui_swatch() {
+    local UI_P=() c
+    _ui_rich && [[ -z "${_VM_NC+x}" ]] && _ui_theme_colors "$1" || return 0
+    for c in "${UI_P[@]:6}" "${UI_P[@]:2:3}"; do printf '\033[48;5;%sm   ' "$c"; done
+    printf '%s' "$COLOR_RESET"
+}
+
+# ── Pictures ─────────────────────────────────────────────────────────────────
+# Drawn with colored characters by chafa, so they work in any color terminal.
+
+# Can pictures be shown? (chafa, colors, and not switched off)
+ui_pictures_on() {
+    [[ "${UI_COVERS:-$(ui_pref covers)}" != off && -z "${_VM_NC+x}" && "$UI_THEME" != plain ]] && (( ! _VM_ASCII )) &&
+        _ui_rich && command -v chafa >/dev/null 2>&1
+}
+
+# ui_picture FILE COLUMNS ROWS: put the picture's lines in UI_PIC. Returns 1 when it
+# cannot be drawn.
+ui_picture() {
+    local colors=256
+    # Windows Terminal has full color but does not set COLORTERM under WSL
+    [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* || -n "${WT_SESSION:-}" ]] && colors=full
+    mapfile -t UI_PIC < <(chafa -f symbols -c "$colors" -s "$2x$3" "$1" 2>/dev/null </dev/null | sed $'s/\033\\[?25[lh]//g')
+    (( ${#UI_PIC[@]} > 0 ))
+}
+
+UI_SIXEL="${UI_SIXEL:-}"      # on or off: can the terminal show real pictures? Empty: ask it
+UI_CELL_W=10; UI_CELL_H=20    # pixels in one character cell
+UI_PIC_ROWS=0                 # rows a real picture reaches up from the line that holds it
+
+# Can the terminal show real pictures (sixel)? Asks it once, and needs img2sixel.
+ui_sixel_on() {
+    if [[ -z "$UI_SIXEL" ]]; then
+        UI_SIXEL=off
+        if [[ -t 0 && -t 1 ]] && command -v img2sixel >/dev/null 2>&1; then
+            local reply="" size=$'\033''\[6;([0-9]+);([0-9]+)t'
+            # the cell size, then what the terminal can do: every terminal answers the second
+            printf '\033[16t\033[c'
+            IFS= read -rs -d c -t 0.5 reply
+            [[ "${reply##*\?};" == *";4;"* ]] && UI_SIXEL=on
+            if [[ "$reply" =~ $size ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[2] > 0 )); then
+                UI_CELL_H=${BASH_REMATCH[1]}; UI_CELL_W=${BASH_REMATCH[2]}
+            fi
+        fi
+    fi
+    [[ "$UI_SIXEL" == on ]]
+}
+
+# ui_sixel FILE COLUMNS ROWS: put a real picture that fits the space in UI_SIXEL_DATA.
+# Returns 1 when it cannot be made.
+ui_sixel() {
+    local w=$(( $2 * UI_CELL_W )) h=$(( $3 * UI_CELL_H / 6 * 6 ))      # sixels are 6 pixels high
+    local size='^[^"]*"[0-9]+;[0-9]+;([0-9]+);'
+    UI_SIXEL_DATA="$(img2sixel -S -h "$h" "$1" 2>/dev/null </dev/null | tr -d '\r\n')"
+    [[ "${UI_SIXEL_DATA:0:80}" =~ $size ]] || { UI_SIXEL_DATA=""; return 1; }
+    if (( BASH_REMATCH[1] > w )); then
+        UI_SIXEL_DATA="$(img2sixel -S -w "$w" "$1" 2>/dev/null </dev/null | tr -d '\r\n')"
+    fi
+    [[ -n "$UI_SIXEL_DATA" ]]
+}
 
 # ── Glyphs ───────────────────────────────────────────────────────────────────
 if (( _VM_ASCII )); then
@@ -55,7 +178,7 @@ else
     UI_BAR_FULL="█"; UI_BAR_EMPTY="░"; UI_ARROW="→"; UI_PLAY="▶"; UI_WARN_MARK="⚠"
 fi
 
-UI_MAX_WIDTH=64
+UI_MAX_WIDTH=96
 UI_PROGRESS_ACTIVE=0
 UI_LABEL_WIDTH=26
 
@@ -68,6 +191,8 @@ _ui_measure() {
     UI_W=$UI_MAX_WIDTH
     (( cols < UI_W )) && UI_W=$cols
     (( UI_W < 30 )) && UI_W=30
+    UI_LABEL_WIDTH=26
+    (( UI_W >= 80 )) && UI_LABEL_WIDTH=36
     return 0
 }
 
@@ -150,6 +275,7 @@ ui_item() {
         back)   chip="$UI_CHIP_BACK" ;;
         *)      chip="$UI_CHIP" ;;
     esac
+    [[ -n "${UI_BUFFERED:-}" ]] && printf '\x1e%s\x1f' "$key"     # see ui_draw
     if [[ -n "$chip" ]]; then
         printf '  %s %s %s  ' "$chip" "$key" "$COLOR_RESET"
     else
@@ -192,11 +318,27 @@ ui_hint_line() {
 
 # ui_prompt [TEXT]: the line shown before a single keypress is read.
 ui_prompt() {
-    printf '\n  %s%s%s %s %s(press a key)%s ' \
-        "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "${1:-Select option}" "$UI_DIM" "$COLOR_RESET"
+    local how="press a key"
+    if [[ -n "${UI_BUFFERED:-}" ]]; then
+        if (( _VM_ASCII )); then how="arrows + Enter, or press a key"; else how="↑↓ Enter, or press a key"; fi
+    fi
+    [[ -n "${UI_HELP_KEY:-}" ]] && how+="; ? for help"
+    printf '\n  %s%s%s %s %s(%s)%s ' \
+        "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "${1:-Select option}" "$UI_DIM" "$how" "$COLOR_RESET"
 }
 
 # ── Progress and results ─────────────────────────────────────────────────────
+
+# _ui_bar N TOTAL WIDTH VAR PLAINVAR: a small bar with "n of total" behind it
+_ui_bar() {
+    local n="$1" total="$2" on off fill=0
+    (( total > 0 )) && fill=$(( n * $3 / total ))
+    (( n > 0 && fill == 0 )) && fill=1
+    _ui_repeat "$UI_BAR_FULL" "$fill" on
+    _ui_repeat "$UI_BAR_EMPTY" $(( $3 - fill )) off
+    printf -v "$5" '%s%s  %s of %s' "$on" "$off" "$n" "$total"
+    printf -v "$4" '%s%s%s%s%s  %s of %s' "$UI_ACCENT" "$on" "$UI_DIM" "$off" "$COLOR_RESET" "$n" "$total"
+}
 
 # ui_progress CURRENT TOTAL [LABEL] [DETAIL]: redraw one progress line in place
 #   Processing  ████████░░░░░░░░  50%  (25/50)  current-file.mp4
@@ -233,13 +375,14 @@ ui_progress_clear() {
 #   ▶ name.mp4  [3/10]  ETA 2m5s
 #     ████████░░░░░░░░░░░░  20%   model base · cpu · srt
 # INDEX is the item being started, so the bar shows the items finished before it.
+# A single item gets no bar: it would sit at 0% for the whole run.
 ui_file_header() {
     local name="$1" idx="${2:-0}" total="${3:-0}" eta="${4:-}" info="${5:-}"
     local counter="" etatxt="" width=20 filled pct bar_on bar_off
     (( total > 0 )) && counter="  ${UI_TITLE}[${idx}/${total}]${COLOR_RESET}"
     [[ -n "$eta" ]] && etatxt="  ${UI_DIM}ETA ${COLOR_RESET}${UI_ACCENT}${eta}${COLOR_RESET}"
     printf '\n  %s%s%s %s%s%s%s%s\n' "$UI_ACCENT" "$UI_PLAY" "$COLOR_RESET" "$COLOR_BOLD" "$name" "$COLOR_RESET" "$counter" "$etatxt"
-    if (( total > 0 )); then
+    if (( total > 1 )); then
         pct=$(( (idx - 1) * 100 / total ))
         (( pct < 0 )) && pct=0
         filled=$(( pct * width / 100 ))
@@ -316,6 +459,13 @@ ui_summary_card() {
     while (( $# >= 2 )); do
         label="$1"; value="$2"; shift 2
         local color="$COLOR_WHITE"
+        # "%Label" "n/total" is a bar
+        if [[ "$label" == %* ]]; then
+            local bar plain
+            _ui_bar "${value%/*}" "${value#*/}" 20 bar plain
+            ui_box_row "${label#%}" "${UI_DIM}${label#%}${COLOR_RESET}" "$plain" "$bar"
+            continue
+        fi
         case "$label" in
             *rror*|*ailed*)   color="$UI_ERR" ;;
             *kipped*|*Low*)   color="$UI_WARN" ;;
@@ -328,37 +478,175 @@ ui_summary_card() {
 
 # ── Input ────────────────────────────────────────────────────────────────────
 
-# ui_read_choice VAR: read one keypress into VAR, without waiting for Enter.
-#   - Esc becomes "ESC"; Enter and arrow/function keys are ignored.
-#   - Falls back to reading a whole line when stdin is not a terminal.
-#   - Returns 1 on end of input, so callers can stop instead of spinning.
+# ── Menus with a movable highlight ───────────────────────────────────────────
+# ui_draw captures what a menu function prints, one array entry per screen line.
+# ui_item marks its line with its key while UI_BUFFERED is set, which is how the lines
+# that can be highlighted are found. ui_read_choice then moves the highlight.
+UI_M_ACTIVE=0            # 1 between ui_draw and the choice
+UI_M_FUNC=""             # the menu on screen
+UI_M_LINES=(); UI_M_KEYS=()
+UI_M_SEL=-1; UI_M_TOP=0; UI_M_ROWS=0
+declare -gA UI_MENU_LAST=()   # menu function -> key of the item last used there
+
+# Put line $1 in $2, highlighted when it is the selected one.
+_ui_menu_line() {
+    local text="${UI_M_LINES[$1]}" re=$'\033''\[[0-9;]*m'
+    if (( $1 == UI_M_SEL )); then
+        while [[ "$text" =~ $re ]]; do text="${text/"${BASH_REMATCH[0]}"/}"; done
+        printf -v text '%-*s' "$UI_W" "$UI_PROMPT ${text:2}"
+        text="${UI_CHIP}${text}${COLOR_RESET}"
+    fi
+    printf -v "$2" '%s' "$text"
+}
+
+# Scroll so the selected line shows (menus taller than the terminal). The last line,
+# the prompt, always stays on screen.
+_ui_menu_scroll() {
+    local body=$(( ${#UI_M_LINES[@]} - 1 )) avail=$(( UI_M_ROWS - 1 )) i first=-1 last=-1
+    if (( body <= avail || UI_M_SEL < 0 )); then UI_M_TOP=0; return; fi
+    for i in "${!UI_M_KEYS[@]}"; do (( first < 0 )) && first=$i; last=$i; done
+    if (( UI_M_SEL == first )); then UI_M_TOP=0
+    elif (( UI_M_SEL <= UI_M_TOP )); then UI_M_TOP=$(( UI_M_SEL - 1 ))
+    elif (( UI_M_SEL == last )); then UI_M_TOP=$(( body - avail ))
+    fi
+    (( UI_M_SEL > UI_M_TOP + avail - 2 )) && UI_M_TOP=$(( UI_M_SEL - avail + 2 ))
+    (( UI_M_TOP > body - avail )) && UI_M_TOP=$(( body - avail ))
+    (( UI_M_TOP < 0 )) && UI_M_TOP=0
+    return 0
+}
+
+_ui_menu_paint() {
+    local out="" line i body=$(( ${#UI_M_LINES[@]} - 1 )) end
+    end=$(( UI_M_TOP + UI_M_ROWS - 1 ))
+    (( end > body )) && end=$body
+    for (( i = UI_M_TOP; i < end; i++ )); do
+        _ui_menu_line "$i" line
+        # a real picture whose top is scrolled away would cover the wrong lines
+        [[ "$line" == *$'\0337'* ]] && (( i - UI_M_TOP < UI_PIC_ROWS )) && line="${line%%$'\0337'*}"
+        out+="$line"$'\033[K\n'
+    done
+    out+="${UI_M_LINES[$body]}"
+    (( end < body )) && out+="${UI_DIM}(more below)${COLOR_RESET} "
+    # no line wrapping meanwhile: one entry must stay one row
+    printf '\033[?7l\033[H%s\033[J\033[?7h' "$out"
+}
+
+# Move the highlight to line $1, repainting only what changed.
+_ui_menu_move() {
+    local old=$UI_M_SEL top=$UI_M_TOP was now
+    (( $1 == old )) && return 0
+    UI_M_SEL=$1
+    _ui_menu_scroll
+    if (( UI_M_TOP != top )); then _ui_menu_paint; return; fi
+    _ui_menu_line "$old" was
+    _ui_menu_line "$UI_M_SEL" now
+    printf '\0337\033[?7l\033[%d;1H%s\033[K\033[%d;1H%s\033[K\033[?7h\0338' \
+        $(( old - top + 1 )) "$was" $(( UI_M_SEL - top + 1 )) "$now"
+}
+
+# ui_draw FUNCTION [KEY]: draw a menu in one write over the old one (clearing first and
+# printing line by line makes the screen blink). The highlight starts on the item last
+# used in this menu, else on KEY, else on the first item.
+ui_draw() {
+    UI_M_ACTIVE=0
+    if [[ ! -t 1 || "${TERM:-dumb}" == dumb ]]; then "$1"; return; fi
+    local frame rows=0 cols=0 i want line
+    read -r rows cols < <(stty size 2>/dev/null)
+    (( ${cols:-0} > 0 )) || cols="$(tput cols 2>/dev/null || echo 80)"
+    (( ${rows:-0} > 0 )) || rows=1000           # size unknown: never scroll
+    # the x keeps trailing newlines, which $( ) would drop
+    frame="$(COLUMNS=$cols; UI_BUFFERED=1; "$1"; printf x)"
+    COLUMNS=$cols _ui_measure
+    mapfile -t UI_M_LINES <<< "${frame%x}"
+    UI_M_KEYS=(); UI_M_SEL=-1; UI_M_TOP=0; UI_M_ROWS=$rows; UI_M_FUNC="$1"
+    want="${UI_MENU_LAST[$1]:-${2:-}}"
+    for i in "${!UI_M_LINES[@]}"; do
+        line="${UI_M_LINES[$i]}"
+        [[ "$line" == $'\x1e'*$'\x1f'* ]] || continue
+        line="${line#$'\x1e'}"
+        UI_M_KEYS[$i]="${line%%$'\x1f'*}"
+        UI_M_LINES[$i]="${line#*$'\x1f'}"
+        if (( UI_M_SEL < 0 )) || [[ -n "$want" && "${UI_M_KEYS[$i],,}" == "${want,,}" ]]; then UI_M_SEL=$i; fi
+    done
+    (( UI_M_SEL >= 0 )) && UI_M_ACTIVE=1
+    _ui_menu_scroll
+    _ui_menu_paint
+}
+
+# ui_read_choice VAR: read one choice into VAR, without waiting for Enter. After
+# ui_draw the arrows, Home and End move the highlight, Enter, Right and Space choose
+# the highlighted item (VAR gets its key) and Left goes back like Esc. Item keys always
+# work directly. Esc gives "ESC". When stdin is not a terminal a whole line is read,
+# so scripts and tests can pipe choices in. Returns 1 at end of input.
 ui_read_choice() {
-    local _k _c
+    local _k _c _seq _i _n _nav=$UI_M_ACTIVE
+    UI_M_ACTIVE=0
     if [[ ! -t 0 ]]; then
         IFS= read -r _k || return 1
         printf -v "$1" '%s' "$_k"
         return 0
     fi
+    local -a _items=("${!UI_M_KEYS[@]}")
     while true; do
         IFS= read -rsn1 _k || return 1
         case "$_k" in
             $'\033')
                 IFS= read -rsn1 -t 0.05 _c || { _k=ESC; break; }
-                # Swallow the rest of an arrow/function-key sequence
-                if [[ "$_c" == '[' || "$_c" == 'O' ]]; then
-                    while IFS= read -rsn1 -t 0.05 _c; do
-                        [[ "$_c" == [A-Za-z~] ]] && break
-                    done
-                fi
+                [[ "$_c" == '[' || "$_c" == 'O' ]] || continue
+                _seq=""
+                while IFS= read -rsn1 -t 0.05 _c; do
+                    _seq+="$_c"
+                    [[ "$_c" == [A-Za-z~] ]] && break
+                done
+                (( _nav )) || continue
+                _n=${#_items[@]}
+                for (( _i = 0; _i < _n; _i++ )); do (( _items[_i] == UI_M_SEL )) && break; done
+                case "$_seq" in
+                    A) _ui_menu_move "${_items[$(( (_i + _n - 1) % _n ))]}" ;;
+                    B) _ui_menu_move "${_items[$(( (_i + 1) % _n ))]}" ;;
+                    H|1~|7~|5~) _ui_menu_move "${_items[0]}" ;;
+                    F|4~|8~|6~) _ui_menu_move "${_items[$(( _n - 1 ))]}" ;;
+                    C) _k="${UI_M_KEYS[$UI_M_SEL],,}"; break ;;
+                    D) _k=ESC; break ;;
+                esac
                 continue
                 ;;
-            '') continue ;;
+            ''|' ')
+                (( _nav )) || { [[ -z "$_k" ]] && continue; break; }
+                _k="${UI_M_KEYS[$UI_M_SEL],,}"; break
+                ;;
             *) break ;;
         esac
     done
+    if (( _nav )); then
+        for _i in "${_items[@]}"; do
+            [[ "${UI_M_KEYS[$_i],,}" == "${_k,,}" ]] && UI_MENU_LAST[$UI_M_FUNC]="$_k"
+        done
+    fi
     [[ "$_k" == ESC ]] || printf '%s' "$_k"
     printf '\n'
     printf -v "$1" '%s' "$_k"
+}
+
+# ui_pick VAR FUNCTION [KEY]: draw a one-off picker and read the choice.
+ui_pick() {
+    unset "UI_MENU_LAST[$2]"
+    ui_draw "$2" "${3:-}"
+    ui_read_choice "$1"
+}
+
+# ui_flash [SECONDS]: leave a message up for a moment, but stop as soon as a key is
+# pressed. The key is not consumed, so it still does what it should.
+ui_flash() {
+    local i saved
+    saved="$(stty -g 2>/dev/null)" || saved=""
+    [[ -n "$saved" ]] && stty -icanon -echo min 1 time 0 2>/dev/null
+    for (( i = 0; i < ${1:-1} * 20; i++ )); do
+        IFS= read -rs -t 0 && break
+        sleep 0.05
+    done
+    [[ -n "$saved" ]] && stty "$saved" 2>/dev/null
+    return 0
 }
 
 # ui_ask VAR TEXT: prompt for a line of text into the variable named VAR.
@@ -437,6 +725,31 @@ ui_pause() {
         IFS= read -r key || true
     fi
     printf '\n'
+}
+
+# ui_pause_next KEY LABEL COMMAND [KEY LABEL COMMAND ...]: like ui_pause, but offers what
+# makes sense next. COMMAND is a function name; it runs when its key is pressed.
+ui_pause_next() {
+    local key i line="" 
+    local -a a=("$@")
+    printf '\n'
+    for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
+        if [[ -n "$UI_CHIP" ]]; then line+="${UI_CHIP} ${a[$i]} ${COLOR_RESET} ${a[$(( i + 1 ))]}   "
+        else line+="[${a[$i]}] ${a[$(( i + 1 ))]}   "; fi
+    done
+    printf '  %s%sany other key to continue%s ' "$line" "$UI_DIM" "$COLOR_RESET"
+    if [[ -t 0 ]]; then
+        IFS= read -rsn1 key || true
+        if [[ "$key" == $'\033' ]]; then
+            while IFS= read -rsn1 -t 0.05 i; do [[ "$i" == [A-Za-z~] ]] && break; done
+        fi
+    else
+        IFS= read -r key || true
+    fi
+    printf '\n'
+    for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
+        if [[ -n "$key" && "${key,,}" == "${a[$i],,}" ]]; then "${a[$(( i + 2 ))]}"; return; fi
+    done
 }
 
 return 0

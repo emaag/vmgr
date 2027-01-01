@@ -109,7 +109,7 @@ Press a single key to choose (no Enter needed; `Esc` goes back). A typical renam
 2. Press `1` (Rename Files). The directory browser opens: arrows to move, `→` to open a folder, `S` to choose the folder you are in, `T` to type a path.
 3. Read the preview (`○ old name` / `→ [New] name`) and the summary card. Nothing has changed yet.
 4. Answer `y` to "Apply these changes?" and `y` to "Proceed?". The files are renamed and the summary says how many changes were recorded.
-5. Changed your mind? **Utilities → Undo Last Operation** puts every file back.
+5. Changed your mind? `U` on the main menu (or **Utilities → Undo Last Operation**) puts every file back.
 
 ### Command Line Mode (For Automation)
 
@@ -315,7 +315,7 @@ Identifies exact duplicates using SHA-256 cryptographic hashing.
 │ Moved to trash                                           2 │
 │ To reclaim (empty trash)                           1000MiB │
 ╰────────────────────────────────────────────────────────────╯
-  Undo: 2 change(s) recorded. Utilities > Undo Last Operation puts them back.
+  Undo: 2 change(s) recorded. Press U on the main menu to put them back.
 ```
 
 The text report lists each group with its hash, size, the kept original and the duplicates. Paths in the on-screen groups are
@@ -432,6 +432,30 @@ A plan is a plain text file (`source<TAB>destination`, relative to the roots in 
 
 The same actions are in the main menu under **M, Music & Offline Plans**.
 
+### 10. Movie Library
+
+Uses the same ThePornDB match as the covers (see `--fetch-covers`; it needs your own API token). A movie
+folder is one that holds a video and has no subfolder that holds one. Matching uses the folder name, then the
+name of its only video, and only an exact title counts. With `--choose`, or when you say yes in the menu, vmgr
+shows the possible movies when it is unclear.
+
+| Command | What it does |
+|---|---|
+| `new-movie <video or folder>` | Its own folder, the right name, `movie.nfo` and covers. `--subtitles` adds subtitles. Given a folder of downloads, it does every movie in it, but leaves loose videos it does not recognize where they are |
+| `movie-info <dir>` | Saves title, year, studio, directors, cast and tags as `movie.nfo`, for Jellyfin and Kodi. An existing one is kept |
+| `movie-rename <dir>` | Renames folders to `Title (Year)`, and the files named after them. Shows a preview; `--apply` renames |
+| `health <dir>` | Lists videos that cannot be read or are cut short, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
+| `gallery <dir>` | Builds the poster wall: one web page with every cover, details, search and filters. `--open` shows it |
+
+The poster wall is saved in `~/.video-manager-logs/gallery` with small copies of the covers inside it, so it works
+offline. **Blur covers** hides the pictures. Build it again after adding movies; covers it has seen before are quick.
+
+Choose **My library folder** (`M`) in the Movie Library to see its movies, size, covers and details on the main menu.
+
+Undo puts names and moved files back. Downloaded covers and `movie.nfo` files stay.
+
+---
+
 ## Interactive Menu Guide
 
 ### Main Menu
@@ -448,16 +472,31 @@ The same actions are in the main menu under **M, Music & Offline Plans**.
    2   Subtitle Generation        Generate, edit, translate
    3   Duplicate Detection        Find and remove duplicates
    4   Multi-Drive Catalog        Scan drives, search media
-   5   Utilities                  Logs, system info, testing
+   5   Utilities                  Undo, trash, logs, system info
    6   Settings                   Options and preferences
    7   Reddit Downloader          Images from a subreddit
+
+  F choose folder  D dry run on/off  U undo last change  ? help
 
    Q   Quit
 ```
 
+**Dropbox and OneDrive**
+- A file that is kept online only has a name and a size, but reading any part of it downloads it. Under WSL, vmgr leaves such videos, music and pictures out and tells you how many there were.
+- Renaming works on them without a download. The catalog lists them by name and size, without a hash or details.
+- The poster wall and the junk check do read `folder.jpg` and `.nfo` files, which are small.
+- To read everything anyway, add `--include-online` or turn on `O` in Settings.
+
 **Using the menus**
+- Move the highlight with `↑` `↓` (`Home`/`End` jump) and open it with `Enter` or `→`; `←` goes back.
+- Press `?` in a menu for a short explanation of it. On the main menu `F` chooses the folder, `D` turns dry run on or off and `U` undoes the last change.
+- Once a folder is chosen, `Enter` uses it again and `C` chooses another.
+- `vmgr <folder>` starts with that folder; `vmgr help` and `vmgr help <command>` explain the command line.
 - Press a single key to choose: no Enter needed. `Esc` goes back one level (it does nothing on the main menu).
 - The header always shows whether **Dry run** is on and which folder is currently selected.
+- **Settings > Colour theme** offers ocean, neon, cherry, midnight, gold and plain. A theme applies as soon as you pick it
+- With `chafa` installed, covers show in the folder browser and when you choose between movies. Settings `C` turns this off
+- With `img2sixel` installed too (`sudo apt install libsixel-bin`), the movie picker shows real pictures in terminals that support sixel, such as Windows Terminal 1.22 and later. `UI_SIXEL=off vmgr` goes back to characters
 - Colors and box drawing adapt to your terminal. Set `NO_COLOR=1` (or use `TERM=dumb`) for plain output with
   no colors, and a non-UTF-8 locale falls back to ASCII glyphs.
 
@@ -702,6 +741,15 @@ The subreddit can be given as `EarthPorn`, `r/EarthPorn`, `/r/EarthPorn/` or a p
 videos are stored as separate video and audio streams, so install `ffmpeg` to have them merged; without
 it they are saved without sound. Files that already exist are skipped. Requires `curl` and `jq`.
 
+With API credentials it also uses the copies Reddit keeps: RedGifs links are saved from Reddit's copy (no
+sound, up to about a minute; older posts often have none), Giphy and single-image Imgur pages work, and when
+an original GIF or picture is gone, Reddit's saved version is used. Links to other sites, such as YouTube, are
+not downloaded; the summary counts them by site.
+
+**Favourites.** `vmgr reddit-favorites add EarthPorn,CityPorn` saves names, and `vmgr reddit-update` gets what is
+new in each, into one folder per subreddit under `~/Pictures/reddit`. vmgr remembers what it saved in each folder,
+so a file you delete is not downloaded again; `--again` fetches it anyway.
+
 **With or without API credentials**
 
 | | With credentials | Without credentials |
@@ -710,6 +758,7 @@ it they are saved without sound. Files that already exist are skipped. Requires 
 | Speed | Normal | About one request per minute (Reddit rate limits it; the downloader waits and retries) |
 | Galleries | All images downloaded | **Skipped** (the feed does not list a gallery's images); a summary tells you how many |
 | Images / videos | Yes | Yes |
+| RedGifs links, saved copies of deleted files | Yes, where Reddit has a copy | No |
 
 **Setting up the API (guided).** Reddit menu **[2] Reddit API Setup**, or `vmgr reddit-setup`:
 
@@ -734,6 +783,7 @@ REDDIT_CLIENT_SECRET="your_client_secret"
 # REDDIT_RATE_LIMIT_DELAY=1   # seconds between downloads
 # REDDIT_MAX_RETRIES=3        # times to wait out an HTTP 429
 # REDDIT_MAX_WAIT=120         # longest single wait, in seconds
+# REDDIT_PARALLEL=3           # files to download at once
 EOF
 chmod 600 ~/.vmgr-reddit.conf
 ```

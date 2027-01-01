@@ -129,11 +129,18 @@ browser_dir_entries() {
 # INTERACTIVE BROWSER
 ################################################################################
 
-# Read one keypress into the variable named $1. Arrow keys and friends come
+# Read one keypress into the variable named $1. With $2, give up after that many
+# seconds and return 2. Arrow keys and friends come
 # back as UP DOWN LEFT RIGHT PGUP PGDN ENTER ESC; anything else as the char.
 _browser_read_key() {
-    local _key _seq="" _extra
-    IFS= read -rsn1 _key || return 1
+    local _key _seq="" _extra _rc
+    if [[ -n "${2:-}" ]]; then
+        IFS= read -rsn1 -t "$2" _key; _rc=$?
+        (( _rc > 128 )) && return 2
+        (( _rc == 0 )) || return 1
+    else
+        IFS= read -rsn1 _key || return 1
+    fi
 
     case "$_key" in
         $'\033')
@@ -262,6 +269,10 @@ _browser_interactive() {
     local -a dirs=()
     local sel=0 top=0 reload=1 key msg="" n_videos=0 rows cols visible count i
     local preview_path="" rtext=() rkind=() resized=1 first_screen=1
+    local preview_name="" preview_due=0 pp="" COLUMNS
+    local -a rpic=()
+    local pic_w=0 pictures=0
+    ui_pictures_on && pictures=1
     trap 'resized=1' WINCH
 
     printf '\033[2J'
@@ -286,6 +297,7 @@ _browser_interactive() {
         if (( resized )); then
             rows="$(tput lines 2>/dev/null || echo 24)"
             cols="$(tput cols 2>/dev/null || echo 80)"
+            COLUMNS=$cols       # saves the box functions a tput for every line
             resized=0
             printf '\033[2J'
         fi
@@ -305,13 +317,17 @@ _browser_interactive() {
             rw=0
         fi
 
-        # Preview pane follows the highlighted folder (cached until it changes)
+        # The preview pane follows the highlighted folder, but reading it can be slow
+        # (network drives). Move the highlight first, keep the old preview up, and
+        # read the new one once the keys pause.
+        preview_due=0
         if (( two_col )); then
-            local pp="$current_dir"
+            pp="$current_dir"
             (( count > 0 )) && pp="$current_dir/${dirs[$sel]}"
             if [[ "$pp" != "$preview_path" ]]; then
-                _browser_build_preview "$pp" "$show_hidden"
-                preview_path="$pp"
+                preview_due=1
+                # just entered a folder: the old preview belongs somewhere else
+                [[ -z "$preview_path" ]] && { rtext=(); rkind=(); rpic=(); preview_name=""; }
             fi
         fi
 
@@ -332,7 +348,7 @@ _browser_interactive() {
         here_plain="${count} folder(s) ${UI_SEP} ${n_videos} video(s)"
         _ui_short_path "$current_dir" $(( UI_MAX_WIDTH - 6 - ${#hid_plain} )) loc
 
-        printf '\033[H'
+        printf '\033[?2026h\033[H'      # terminals that can, show the whole paint at once
         ui_box_top "SELECT DIRECTORY"
         ui_box_row "$loc" "${COLOR_WHITE}${loc}${COLOR_RESET}" "$hid_plain" "$hid_styled"
         ui_box_row "$here_plain" "${UI_DIM}${here_plain}${COLOR_RESET}" "" ""
@@ -343,11 +359,7 @@ _browser_interactive() {
         (( top > 0 )) && head_txt="FOLDERS  ↑ ${top} above"
         _browser_fit "$head_txt" "$lw" head_l
         if (( two_col )); then
-            if (( count > 0 )); then
-                _browser_fit "PREVIEW  ${dirs[$sel]}/" "$rw" head_r
-            else
-                _browser_fit "PREVIEW" "$rw" head_r
-            fi
+            _browser_fit "PREVIEW${preview_name:+  $preview_name/}" "$rw" head_r
             _browser_pad "$head_l" "$lw" head_l
             printf '%s%s%s %s│%s %s%s%s\033[K\n' "$UI_TITLE" "$head_l" "$COLOR_RESET" "$UI_DIM" "$COLOR_RESET" "$UI_TITLE" "$head_r" "$COLOR_RESET"
         else
@@ -392,7 +404,7 @@ _browser_interactive() {
                 elif (( r < rn )); then
                     rk="${rkind[$r]}"; rt="${rtext[$r]}"
                 fi
-                _browser_fit "$rt" "$rw" rt
+                _browser_fit "$rt" $(( ${#rpic[@]} > 0 ? rw - pic_w - 2 : rw )) rt
                 case "$rk" in
                     h) rcell="${UI_TITLE}${rt}${COLOR_RESET}" ;;
                     d) rcell="${UI_ACCENT}${rt}${COLOR_RESET}" ;;
@@ -400,7 +412,10 @@ _browser_interactive() {
                     m) rcell="${UI_DIM}${rt}${COLOR_RESET}" ;;
                     *) rcell="$rt" ;;
                 esac
-                printf '%s %s│%s %s\033[K\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"
+                # the cover sits at the right edge of the preview
+                [[ -n "${rpic[$r]:-}" ]] && rcell+=$'\033[K\033['"$(( cols - pic_w ))G${rpic[$r]}${COLOR_RESET}"
+                if [[ -n "${rpic[$r]:-}" ]]; then printf '%s %s│%s %s\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"
+                else printf '%s %s│%s %s\033[K\n' "$lcell" "$UI_DIM" "$COLOR_RESET" "$rcell"; fi
             else
                 printf '%s\033[K\n' "$lcell"
             fi
@@ -410,12 +425,31 @@ _browser_interactive() {
         ui_hint_line "Enter" "choose highlighted" "S" "choose this location" "Q" "cancel"
         ui_hint_line "~" "home" "-" "previous" "R" "recent" "T" "type path" "." "hidden" "F" "refresh"
         printf '%s%s%s\033[K' "${UI_WARN}" "${msg}" "${COLOR_RESET}"
-        printf '\033[J'
-        msg=""
+        printf '\033[J\033[?2026l'
         fi
 
         # ── Input ───────────────────────────────────────────────────────────
-        _browser_read_key key || return 1
+        if (( preview_due )); then
+            _browser_read_key key 0.04; i=$?
+            if (( i == 2 )); then
+                _browser_build_preview "$pp" "$show_hidden"
+                rpic=()
+                if (( pictures && rw >= 44 )); then
+                    local cover="" pic_h=$(( visible > 22 ? 22 : visible ))
+                    cover="$(find "$pp" -maxdepth 1 -type f -iname "${COVER_FILENAMES%%,*}" -print 2>/dev/null | head -n 1)"
+                    pic_w=$(( pic_h * 3 / 2 ))
+                    (( pic_w > rw / 2 )) && pic_w=$(( rw / 2 ))
+                    [[ -n "$cover" ]] && ! is_online_only "$cover" && ui_picture "$cover" "$pic_w" "$pic_h" && rpic=("${UI_PIC[@]}")
+                fi
+                preview_path="$pp"; preview_name=""
+                (( count > 0 )) && preview_name="${dirs[$sel]}"
+                continue
+            fi
+            (( i == 0 )) || return 1
+        else
+            _browser_read_key key || return 1
+        fi
+        msg=""
 
         case "$key" in
             UP|k)   (( sel > 0 )) && sel=$(( sel - 1 )) ;;
@@ -489,8 +523,15 @@ _browser_interactive() {
             t|T|/)
                 local typed validated
                 printf '\n\033[?25h'
+                # line editing shows what is typed only while the tty echoes
+                [[ -n "${saved_tty:-}" ]] && stty "$saved_tty" 2>/dev/null
                 IFS= read -e -r -p "${COLOR_CYAN}${SYMBOL_ARROW}${COLOR_RESET} Path: " -i "$current_dir/" typed
+                [[ -n "${saved_tty:-}" ]] && stty -icanon -echo min 1 time 0 2>/dev/null
                 printf '\033[?25l'
+                # a whole path pasted after the folder that was filled in
+                case "${typed#"$current_dir"/}" in
+                    /*|'~'*|[A-Za-z]:[\\/]*) [[ -d "$typed" ]] || typed="${typed#"$current_dir"/}" ;;
+                esac
                 typed="${typed/#\~/$HOME}"
                 if [[ -n "$typed" ]]; then
                     if validated="$(validate_directory "$typed" 2>/dev/null)" && _browser_goto "$validated"; then

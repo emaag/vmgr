@@ -9,7 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Menus use up to 96 columns, so descriptions fit on one line. Finish screens show a bar for covers and offer the next step on one key.
+- Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before.
+- Smoother navigation: menus repaint in one step instead of blanking the screen, the folder browser moves the highlight at once and reads the preview when the keys pause, and an "Invalid option" message no longer holds up the next key.
+- Easier to use: `?` explains the menu you are in, and the main menu has `F` (choose the folder), `D` (dry run) and `U` (undo the last change). A folder you have chosen is offered again with Enter instead of the folder browser, and renames show the new names before asking.
+- `vmgr help` lists the usual commands and `vmgr help rename` explains one. A mistyped command gets a suggestion instead of the whole manual, and `vmgr <folder>` opens the menu with that folder chosen.
+- "Which movie is this?" starts on the movie with the same number in its title (part 16, not part 9), or on "None of these" when there is none.
+- The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
+
+### Fixed
+- Windows paths such as `C:\Users\me\Videos` work again, with or without quotes. A Windows drive that WSL has not mounted is named, with the command to mount it, instead of looking like an empty folder.
+- A cover made for a folder with `%` in its name was written to the wrong place.
+- Titles with a leading zero ("Movie 06") match on Windows too.
+- `auto --dry-run` no longer files a waiting plan as done. A plan whose moves are impossible (name taken, file gone) goes to `plans/blocked` and `auto` exits 1, instead of being called complete.
+- `--music-dest` redirects only music plans; a rename or flatten plan used to end up in the music folder.
+- `plan-apply` exits 0 when everything is done, 1 when a move failed, 2 when the drive is offline and 3 when a move is impossible.
+- Undo keeps its record when some files could not be restored, so it can be run again, and handles names containing `|`. A dry-run undo creates no folders.
+- The saved default profile now applies to commands too, and flags such as `--dry-run` win over it. Quotes in saved settings are kept; a damaged profile is refused.
+- Typing a path in the folder browser (`T`) shows the text as you type, and a whole path can be pasted after the folder that is filled in.
+- Reddit downloader: RedGifs and similar links are downloaded from Reddit's own copy (silent, up to a minute; needs the API login) instead of being skipped, as are crossposted videos and image links with a query string. GIFs come from the original, else from Reddit's saved GIF or MP4, and dead pictures from Reddit's saved picture; Giphy and single-image Imgur pages work too. If the API refuses, the public feed is tried. Posts linking to other sites are counted by site. A stalled download gives up, a stopped one leaves no broken file, and `~` works in the output folder.
+- Check Cover Art offers to create the covers it finds missing, and its summary shows how many were checked, missing and created instead of "Nothing to report".
+- Junk cleanup leaves `movie.nfo` and other Jellyfin or Kodi details alone.
+- Names with accents are no longer cut in the middle of a letter when there is no UTF-8 locale (cron, Git Bash), and Git Bash no longer hashes every file twice.
+- Cover fetching stops completely when ThePornDB refuses or limits requests.
+
 ### Added
+- Files that Dropbox or OneDrive keeps online only are no longer read, because that downloads them (WSL). Library health, duplicates, subtitles, covers, music and image conversion leave them out and say how many; the catalog lists them by name and size. `--include-online`, or `O` in Settings, reads them too.
+- **Poster wall** (`gallery <dir>`, or `W` in the Movie Library): one web page with every cover, details, search, filters and a play link. It works offline and stays on your computer.
+- **Colour themes**: ocean, neon, cherry, midnight, gold and plain, in Settings (`T`). Your choice is remembered.
+- **Covers in the terminal**, in the folder browser and in "Which movie is this?" (needs `chafa`; Settings `C` turns them off).
+- The main menu shows your library at a glance once you choose its folder (`M` in the Movie Library): movies, size, covers, details and Reddit favourites.
+- **Movie Library** (`L` on the main menu), using the ThePornDB match that finds covers:
+  - `movie-info <dir>` saves title, year, studio, cast and more as `movie.nfo`, which Jellyfin and Kodi read.
+  - `movie-rename <dir>` renames movie folders, and the files named after them, to `Title (Year)`. It previews unless `--apply` is given, and Undo restores the names.
+  - `new-movie <video or folder>` does it all for a download: its own folder, the name, details and covers, plus subtitles with `--subtitles`.
+  - `health <dir>` reports videos that cannot be read or are cut short, low resolution, likely duplicates, and missing covers, details and subtitles.
+- `--choose` (and a question in the menus) shows the possible movies when a match is unclear, instead of skipping the folder.
+- Reddit: favourites (`reddit-favorites`, `reddit-update`), sort order and period in the menu, and three downloads at a time (`REDDIT_PARALLEL`). Files downloaded before and since deleted are not fetched again (`--again` does).
 - **`--fetch-covers`** (covers): looks each folder name up on ThePornDB and saves the front cover as `folder.jpg` and the back as `2.jpg`, including a missing back beside an existing front. Needs your own API token in `~/.config/vmgr/tpdb_token`; folder names are sent to ThePornDB as search terms. Only an exact title match is used; several matches are skipped (a year in the folder name narrows them), no match falls back to a video frame, and existing files are never overwritten. In the Cover Art menu `F` turns it on or off (on by default once a token is saved).
 - **`vmgr auto <dir>`**: the whole offline pipeline unattended, for cron or a timer. It finishes any plan an earlier run left pending, waits for the drive (`--wait`), catalogs, plans and applies each task in `--tasks` (`music`, `rename`, `flatten`), resumes after a drop (`--attempts`) and catalogs again. Exit 0 = done, 2 = drive offline or work pending. A lock keeps runs from overlapping; plans move from `plans/pending` to `plans/done` when they finish; `--dry-run` writes the plans and applies nothing.
 - **Music & Offline Plans** entry on the main menu (`M`): report and organize music, plan music/rename/flatten from the catalog, apply a plan, run auto, and set the music layout and destination.

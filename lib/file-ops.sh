@@ -629,8 +629,14 @@ convert_images_to_jpg() {
 
     echo ""
 
+    local online=0 online_bytes=0
     while IFS= read -r -d '' file; do
         [[ "${file##*/}" == .* ]] && continue
+        # converting reads the picture; renaming does not
+        if [[ "$rename_only" != true ]] && is_online_only "$file"; then
+            online=$(( online + 1 )); online_bytes=$(( online_bytes + $(get_file_size "$file") ))
+            continue
+        fi
 
         ((file_count++))
         ((STATS[files_processed]++))
@@ -706,6 +712,7 @@ convert_images_to_jpg() {
     done < <(find "$directory" $depth_args -type f ! -path '*/.vmgr-trash/*' -iname "*.$source_ext" -print0 2>/dev/null)
 
     echo -ne "\r\033[K" # Clear progress line
+    (( online > 0 )) && online_only_note "$online" "$online_bytes" picture
 
     if [[ "$dry_run" == true ]]; then
         log_info "Dry run complete - no files were actually converted"

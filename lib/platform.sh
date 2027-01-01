@@ -261,8 +261,112 @@ check_dependencies() {
     fi
 }
 
+# ── Online-only files (Dropbox, OneDrive) ────────────────────────────────────
+# Such a file has a name and a size but nothing on the disk, and reading any part of it
+# downloads it. WSL shows it as a file that takes up no space. Files under a kilobyte are
+# never counted: Windows keeps small ones in the directory itself, also with no space used.
+
+INCLUDE_ONLINE_ONLY="${INCLUDE_ONLINE_ONLY:-false}"   # true: read them too (--include-online)
+ONLINE_CHECK="${ONLINE_CHECK:-auto}"                  # always/never, for tests
+ONLINE_SKIPPED=0; ONLINE_SKIPPED_BYTES=0              # what drop_online_only left out
+
+# Does it make sense to look for them at $1? Only on a Windows drive under WSL: elsewhere
+# a file without disk space can be an ordinary sparse file.
+_online_check_on() {
+    [[ "$INCLUDE_ONLINE_ONLY" == true || "$ONLINE_CHECK" == never ]] && return 1
+    [[ "$ONLINE_CHECK" == always ]] && return 0
+    [[ "$OS_TYPE" == WSL ]] || return 1
+    case "$(stat -f -c %T -- "$1" 2>/dev/null)" in v9fs|*53464846*) return 0 ;; esac
+    return 1
+}
+
+# Is this one file online-only?
+is_online_only() {
+    local blocks size
+    _online_check_on "$1" || return 1
+    read -r blocks size < <(stat -c '%b %s' -- "$1" 2>/dev/null) || return 1
+    (( blocks == 0 && size > 1024 ))
+}
+
+# Take the online-only files out of the array LOCAL_FILES and say how many there were.
+# Args: $1 the folder they are in, $2 what to call them ("video")
+drop_online_only() {
+    local rec blocks size name f
+    local -A online=()
+    local -a keep=()
+    ONLINE_SKIPPED=0; ONLINE_SKIPPED_BYTES=0
+    (( ${#LOCAL_FILES[@]} > 0 )) && _online_check_on "$1" || return 0
+    while IFS= read -r -d '' rec; do
+        blocks="${rec%% *}"; rec="${rec#* }"; size="${rec%% *}"; name="${rec#* }"
+        (( blocks == 0 && size > 1024 )) || continue
+        online["$name"]=1
+        ONLINE_SKIPPED=$(( ONLINE_SKIPPED + 1 )); ONLINE_SKIPPED_BYTES=$(( ONLINE_SKIPPED_BYTES + size ))
+    done < <(printf '%s\0' "${LOCAL_FILES[@]}" | xargs -0 stat --printf '%b %s %n\0' -- 2>/dev/null)
+    (( ONLINE_SKIPPED > 0 )) || return 0
+    for f in "${LOCAL_FILES[@]}"; do [[ -n "${online["$f"]:-}" ]] || keep+=("$f"); done
+    LOCAL_FILES=("${keep[@]}")
+    online_only_note "$ONLINE_SKIPPED" "$ONLINE_SKIPPED_BYTES" "${2:-file}"
+}
+
+# Args: how many, their size in bytes, what to call them
+online_only_note() {
+    local how="--include-online reads them too"
+    [[ "${INTERACTIVE:-false}" == true ]] && how="Settings > O reads them too"
+    log_warning "Left out $1 online-only $3$( (( $1 == 1 )) || echo s) ($(format_bytes "$2")): reading them would download them. $how."
+}
+
 # Initialize platform detection on module load
 detect_os
+
+# A Windows path as this shell knows it: C:\Users\me -> /mnt/c/Users/me (WSL) or
+# /c/Users/me (Git Bash). Quotes around it, as Explorer's "Copy as path" adds, are dropped.
+# Anything else is printed unchanged.
+convert_to_wsl_path() {
+    local p="$1" out="" drive
+    [[ "$p" == \"*\" && ${#p} -gt 2 ]] && p="${p:1:${#p}-2}"
+    if [[ "$p" =~ ^[A-Za-z]:([\\/]|$) ]]; then
+        drive="${p:0:1}"; drive="${drive,,}"
+        if command -v wslpath >/dev/null 2>&1; then
+            # not for a drive that is not mounted: wslpath refuses it
+            out="$(wslpath -u "$p" 2>/dev/null)" || out=""
+            [[ "$out" == /* ]] || { out="${p:2}"; out="/mnt/$drive${out//\\//}"; }
+        elif command -v cygpath >/dev/null 2>&1; then out="$(cygpath -u "$p" 2>/dev/null)" || out=""; fi
+    fi
+    printf '%s\n' "${out:-$p}"
+}
+
+# The letter of the Windows drive that $1 is on when WSL has not mounted it: its folder is
+# then missing, or there but empty. Prints nothing when all is well.
+unmounted_windows_drive() {
+    [[ "${OS_TYPE:-}" == WSL && "$1" =~ ^/mnt/([a-z])(/|$) ]] || return 0
+    local letter="${BASH_REMATCH[1]}"
+    grep -q " /mnt/$letter " "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null && return 0
+    [[ -n "$(ls -A "/mnt/$letter" 2>/dev/null)" ]] && return 0      # a folder of its own
+    echo "${letter^^}"
+}
+
+# Open a file in the program this computer uses for it, or with "folder" as $2 show it in
+# its folder. Windows gets the path in a variable, so no name can upset the quoting.
+open_on_desktop() {
+    local file="$1" win="" do='Invoke-Item -LiteralPath $env:VMGR_OPEN -ErrorAction Stop'
+    if command -v powershell.exe >/dev/null 2>&1; then
+        if command -v wslpath >/dev/null 2>&1; then win="$(wslpath -w "$file" 2>/dev/null)"
+        elif command -v cygpath >/dev/null 2>&1; then win="$(cygpath -w "$file" 2>/dev/null)"; fi
+    fi
+    if [[ -n "$win" ]]; then
+        [[ "${2:-}" == folder ]] && do='Start-Process explorer.exe -ArgumentList ("/select,`"" + $env:VMGR_OPEN + "`"") -ErrorAction Stop'
+        VMGR_OPEN="$win" WSLENV="VMGR_OPEN${WSLENV:+:$WSLENV}" \
+            powershell.exe -NoProfile -NonInteractive -Command "$do" >/dev/null 2>&1 </dev/null
+        return
+    fi
+    if [[ "$OS_TYPE" == macOS ]]; then
+        if [[ "${2:-}" == folder ]]; then open -R "$file"; else open "$file"; fi >/dev/null 2>&1
+        return
+    fi
+    command -v xdg-open >/dev/null 2>&1 || return 1
+    [[ "${2:-}" == folder ]] && file="${file%/*}"
+    xdg-open "$file" >/dev/null 2>&1 </dev/null &
+}
 
 # Module loaded successfully
 return 0

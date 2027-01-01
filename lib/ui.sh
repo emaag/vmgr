@@ -20,13 +20,13 @@
 # Framed header: product name and version, then a status strip with the dry-run
 # state and the folder currently selected.
 show_header() {
-    clear
+    [[ -n "${UI_BUFFERED:-}" ]] || clear      # ui_draw paints over the old screen
     _ui_measure
 
     local dry_plain dry_styled folder folder_styled
     if [[ "$DRY_RUN" == true ]]; then
-        dry_plain="${UI_DOT_ON} Dry run ON"
-        dry_styled="${UI_WARN}${UI_DOT_ON} Dry run ON${COLOR_RESET}"
+        dry_plain="${UI_DOT_ON} Dry run ON, nothing will be changed"
+        dry_styled="${UI_WARN}${dry_plain}${COLOR_RESET}"
     else
         dry_plain="${UI_DOT_OFF} Dry run OFF"
         dry_styled="${UI_DIM}${UI_DOT_OFF} Dry run OFF${COLOR_RESET}"
@@ -41,7 +41,9 @@ show_header() {
     fi
 
     ui_box_top
-    ui_box_row "VIDEO MANAGER ULTIMATE" "${UI_TITLE}VIDEO MANAGER ULTIMATE${COLOR_RESET}" \
+    local name_styled
+    _ui_blend "VIDEO MANAGER ULTIMATE" name_styled
+    ui_box_row "VIDEO MANAGER ULTIMATE" "$name_styled" \
                "v${SCRIPT_VERSION}" "${UI_DIM}v${SCRIPT_VERSION}${COLOR_RESET}"
     ui_box_row "$dry_plain" "$dry_styled" "$folder" "$folder_styled"
     ui_box_bottom
@@ -56,18 +58,22 @@ show_screen() {
 
 show_main_menu() {
     show_header
+    show_library_glance
 
     ui_title "MAIN MENU"
     ui_item 1 "File Operations"      "Rename, organize, flatten"
     ui_item 2 "Subtitle Generation"  "Generate, edit, translate"
     ui_item 3 "Duplicate Detection"  "Find and remove duplicates"
     ui_item 4 "Multi-Drive Catalog"  "Scan drives, search media"
-    ui_item 5 "Utilities"            "Logs, system info, testing"
+    ui_item 5 "Utilities"            "Undo, trash, logs, system info"
     ui_item 6 "Settings"             "Options and preferences"
     ui_item 7 "Reddit Downloader"    "Images from a subreddit"
     ui_item 8 "Cover Art Check"      "Find folders missing folder.jpg"
-    ui_item 9 "Junk Cleanup"         ".nfo, .url and other leftovers"
+    ui_item 9 "Junk Cleanup"         "What downloads leave behind: .nfo, .url"
+    ui_item L "Movie Library"        "Names, details, health"
     ui_item M "Music & Offline Plans" "Organize by tags, plan for a dropping drive"
+    echo ""
+    UI_HINT_INDENT="  " ui_hint_line F "choose folder" D "dry run on/off" U "undo last change" "?" "help"
     echo ""
     ui_item Q "Quit" "" back
     ui_prompt "Choose"
@@ -78,10 +84,10 @@ show_single_operations_menu() {
 
     ui_title "FILE OPERATIONS"
     ui_item 1 "Rename Files" "$(rename_options_summary)"
-    ui_item 2 "Remove Dashes"
-    ui_item 3 "Fix Bracket Spacing"
-    ui_item 4 "Flatten Directory" "Move All to Top"
-    ui_item 5 "Full Cleanup" "All Operations"
+    ui_item 2 "Remove Dashes" "Studio - title ${SYMBOL_ARROW} Studio title"
+    ui_item 3 "Fix Bracket Spacing" "[Studio]title ${SYMBOL_ARROW} [Studio] title"
+    ui_item 4 "Flatten Directory" "Move videos out of subfolders"
+    ui_item 5 "Full Cleanup" "Rename, then list duplicates"
     ui_item 6 "Image Operations" "Convert to JPG ${SYMBOL_ARROW}"
     echo ""
     ui_section "More"
@@ -229,9 +235,13 @@ show_duplicate_menu() {
     show_header
 
     ui_title "DUPLICATE DETECTION"
-    ui_item 1 "Find Duplicates" "Report Only"
-    ui_item 2 "Find and Delete Duplicates"
-    ui_item 3 "Find Duplicates" "Dry Run"
+    ui_item 1 "Find Duplicates" "Lists them, changes nothing"
+    if [[ "${ENABLE_UNDO:-true}" == true ]]; then
+        ui_item 2 "Find and Remove Duplicates" "Keeps one, trashes the rest (Undo restores)"
+    else
+        ui_item 2 "Find and Delete Duplicates" "Keeps one. Undo is off: gone for good"
+    fi
+    ui_item 3 "Preview the Removal" "Shows which copy would stay"
     echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
@@ -483,17 +493,44 @@ show_utilities_menu() {
     show_header
 
     ui_title "UTILITIES"
-    ui_item 1 "Organize by Subfolder Names"
-    ui_item 2 "List Undo Operations"
+    ui_item 1 "Organize by Subfolder Names" "Move videos into the folder they are named after"
+    ui_item 2 "List Undo Operations" "What can be undone"
     ui_item 3 "Undo Last Operation" "Renames, flattens, conversions, organize"
     ui_item 4 "View Last 50 Log Entries"
     ui_item 5 "Open Log Directory"
-    ui_item 6 "Test Filename Transformation"
-    ui_item 7 "Display System Information"
+    ui_item 6 "Test Filename Transformation" "Try a name, no file needed"
+    ui_item 7 "Display System Information" "Versions, and which tools are missing"
     ui_item 8 "Empty Trash" "Delete trashed duplicates for good"
     echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
+}
+
+# Choosing a theme applies it at once, so this screen is its own preview
+show_theme_menu() {
+    show_header
+    ui_title "COLOUR THEME"
+    local i name now
+    for i in "${!UI_THEMES[@]}"; do
+        name="${UI_THEMES[$i]}"; now=""
+        [[ "$name" == "$UI_THEME" ]] && now="  ${UI_DOT_ON} in use"
+        ui_item "$(( i + 1 ))" "${name^}$now"
+        [[ "$name" == plain ]] || printf '       %s\n' "$(_ui_swatch "$name")"
+    done
+    echo ""
+    local bar plain
+    _ui_bar 7 10 24 bar plain
+    printf '  %s   %s%s done%s   %s%s careful%s   %s%s failed%s\n\n' "$bar" "$UI_OK" "$SYMBOL_CHECK" "$COLOR_RESET" "$UI_WARN" "$UI_WARN_MARK" "$COLOR_RESET" "$UI_ERR" "$SYMBOL_CROSS" "$COLOR_RESET"
+    ui_item B "Back" "" back
+    ui_prompt "Try one"
+}
+
+_handle_theme_choice() {
+    case "$1" in
+        [1-6]) ui_set_theme "${UI_THEMES[$(( $1 - 1 ))]}" && ui_pref_set theme "$UI_THEME"; return 0 ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
 }
 
 show_settings_menu() {
@@ -505,14 +542,18 @@ show_settings_menu() {
     print_toggle_setting "Verbose Output" "$VERBOSE"
     ui_kv "Log Directory" "$LOG_DIR"
     echo ""
-    ui_item 1 "Toggle Dry Run Mode"
-    ui_item 2 "Toggle Verbose Output"
+    ui_item 1 "Toggle Dry Run Mode" "Show what would happen, change nothing"
+    ui_item 2 "Toggle Verbose Output" "Show every step per file"
     ui_item 3 "View Supported Extensions"
-    ui_item 4 "Granular Controls"
+    ui_item 4 "Granular Controls" "Ask per file, filters, undo on/off"
     ui_item 5 "Organize Settings"
+    ui_item T "Colour theme" "${UI_THEME}"
+    local _pics=false; [[ "$(ui_pref covers)" != off ]] && _pics=true
+    ui_item_toggle C "Covers in the terminal" "$_pics"
+    ui_item_toggle O "Read online-only files" "${INCLUDE_ONLINE_ONLY:-false}"
     echo ""
     ui_section "Profiles"
-    ui_item 6 "Save Configuration"  "" toggle
+    ui_item 6 "Save Configuration"  "Name it default to always use it" toggle
     ui_item 7 "Load Configuration"  "" toggle
     ui_item 8 "List Profiles"       "" toggle
     ui_item 9 "Delete Profile"      "" toggle
@@ -589,10 +630,12 @@ show_granular_controls_menu() {
 
 # Show count + sample of affected files and ask for confirmation.
 # $1 = operation label, $2 = directory, $3 = "deep" for flatten (mindepth 2)
+# $4 = function that prints the new name of a file: then the new names are shown
 confirm_destructive_op() {
     local op_label="$1"
     local directory="$2"
     local depth_mode="${3:-shallow}"
+    local name_fn="${4:-}"
 
     local count
     if [[ "$depth_mode" == "deep" ]]; then
@@ -603,19 +646,23 @@ confirm_destructive_op() {
     count=${count:-0}
 
     echo ""
-    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} will affect ${COLOR_BOLD}${count}${COLOR_RESET} file(s) in:"
+    local will="will affect"; [[ -n "$name_fn" ]] && will="will check"
+    echo -e "${COLOR_YELLOW}${op_label}${COLOR_RESET} $will ${COLOR_BOLD}${count}${COLOR_RESET} $( (( count == 1 )) && echo file || echo files) in:"
     echo -e "  ${COLOR_WHITE}${directory}${COLOR_RESET}"
 
     if [[ "${count:-0}" -eq 0 && "$depth_mode" != "deep" ]]; then
         local nested
         nested=$(find "$directory" -mindepth 2 -type f ! -path '*/.vmgr-trash/*' | grep -ciE '\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|3gp)$' 2>/dev/null || true)
         if [[ "${nested:-0}" -gt 0 ]]; then
-            echo -e "${COLOR_CYAN}Note:${COLOR_RESET} ${nested} video(s) are in subfolders; this operation only looks at files directly in this folder."
+            echo -e "${COLOR_CYAN}Note:${COLOR_RESET} ${nested} $( (( nested == 1 )) && echo "video is" || echo "videos are") in subfolders; this operation only looks at files directly in this folder."
             echo -e "      Use Flatten Directory first, or pick a subfolder."
         fi
     fi
 
-    if [[ "${count:-0}" -gt 0 ]]; then
+    if [[ "${count:-0}" -gt 0 && -n "$name_fn" ]]; then
+        echo ""
+        _show_new_names "$directory" "$name_fn" "$count"
+    elif [[ "${count:-0}" -gt 0 ]]; then
         ui_section "Sample"
         if [[ "$depth_mode" == "deep" ]]; then
             find "$directory" -mindepth 2 -type f ! -path '*/.vmgr-trash/*' | grep -iE '\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|3gp)$' 2>/dev/null | head -5 | while IFS= read -r f; do
@@ -632,8 +679,41 @@ confirm_destructive_op() {
     ui_confirm "Proceed?"
 }
 
-# Get directory input
+# The first few names that would change, old and new. Looks at 60 files at most, to stay
+# quick in a large folder. Args: $1 folder, $2 function printing the new name, $3 how many
+# videos there are
+_show_new_names() {
+    local f old new seen=0 shown=0
+    while IFS= read -r f; do
+        (( seen >= 60 || shown >= 5 )) && break
+        old="${f##*/}"; is_video_file "$old" || continue
+        ((seen++))
+        new="$("$2" "$old")"
+        [[ "$new" == "$old" ]] && continue
+        ((shown++))
+        (( shown == 1 )) && ui_section "How names will change"
+        printf '  %s%s%s\n    %s %s%s%s\n' "$UI_DIM" "$old" "$COLOR_RESET" "$SYMBOL_ARROW" "$COLOR_BOLD" "$new" "$COLOR_RESET"
+    done < <(find "$1" -maxdepth 1 -type f | sort)
+    if (( shown == 0 && seen >= $3 )); then echo "  Every name is already right: nothing would change."
+    elif (( shown == 0 )); then echo "  The first $seen names are already right."
+    elif (( seen < $3 )); then printf '  %sUse Dry run (D on the main menu) to see all of them%s\n' "$UI_DIM" "$COLOR_RESET"; fi
+}
+
+# Get directory input: the folder already chosen, on one key, or the folder browser
 get_directory_input() {
+    local key
+    if [[ -n "${TARGET_FOLDER:-}" && -d "$TARGET_FOLDER" && -t 0 && -t 1 ]]; then
+        printf '\n  %sFolder%s  %s\n  ' "$UI_DIM" "$COLOR_RESET" "$TARGET_FOLDER"
+        ui_hint_line Enter "use it" C "choose another" Esc "cancel"
+        while true; do
+            _browser_read_key key || return 1
+            case "$key" in
+                ENTER|y|Y) printf '\n'; return 0 ;;
+                ESC|LEFT|q|Q|b|B|n|N) return 1 ;;
+                c|C) break ;;
+            esac
+        done
+    fi
     browse_directory
 }
 
@@ -644,14 +724,14 @@ _handle_single_operations_choice() {
     case "$choice" in
         1)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Rename Files" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Rename Files" "$TARGET_FOLDER" "" rename_preview_name; then
                     start_operation "Rename Files ($(rename_options_summary))"
                     rename_files_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Rename Files" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Rename Files" "$TARGET_FOLDER" "" rename_preview_name; then
                             local DRY_RUN=false
                             start_operation "Rename Files (Apply)"
                             rename_files_in_directory "$TARGET_FOLDER" false
@@ -665,14 +745,14 @@ _handle_single_operations_choice() {
             ;;
         2)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER" "" remove_dashes; then
                     start_operation "Remove Dashes"
                     remove_dashes_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Remove Dashes" "$TARGET_FOLDER" "" remove_dashes; then
                             local DRY_RUN=false
                             start_operation "Remove Dashes (Apply)"
                             remove_dashes_in_directory "$TARGET_FOLDER" false
@@ -686,14 +766,14 @@ _handle_single_operations_choice() {
             ;;
         3)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER" "" fix_bracket_spacing; then
                     start_operation "Fix Bracket Spacing"
                     fix_bracket_spacing_in_directory "$TARGET_FOLDER" "$DRY_RUN"
                     end_operation
                     if [[ "$DRY_RUN" == true ]]; then
                         ui_confirm "Apply these changes?" || true
                         _apply="$REPLY"
-                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER"; then
+                        if [[ "${_apply,,}" == "y" ]] && confirm_destructive_op "Fix Bracket Spacing" "$TARGET_FOLDER" "" fix_bracket_spacing; then
                             local DRY_RUN=false
                             start_operation "Fix Bracket Spacing (Apply)"
                             fix_bracket_spacing_in_directory "$TARGET_FOLDER" false
@@ -728,7 +808,7 @@ _handle_single_operations_choice() {
             ;;
         5)
             if get_directory_input; then
-                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Full Cleanup" "$TARGET_FOLDER"; then
+                if [[ "$DRY_RUN" == true ]] || confirm_destructive_op "Full Cleanup" "$TARGET_FOLDER" "" rename_preview_name; then
                     workflow_deep_clean "$TARGET_FOLDER"
                     ui_pause
                 fi
@@ -1002,16 +1082,187 @@ handle_junk() {
     run_menu_loop show_junk_menu _handle_junk_choice false
 }
 
+# Ask once whether unclear matches should be shown for a choice (sets TPDB_CHOOSE)
+_movie_offer_choose() {
+    if ui_confirm "Let you choose when it is not clear which movie it is?"; then TPDB_CHOOSE=true; else TPDB_CHOOSE=false; fi
+}
+
+show_movies_menu() {
+    show_header
+
+    ui_title "MOVIE LIBRARY"
+    ui_item 1 "Get new movies ready" "Name, details, covers"
+    ui_item 2 "Save movie details" "For Jellyfin and Kodi"
+    ui_item 3 "Rename movie folders" "Preview first"
+    ui_item 4 "Library health" "Broken, missing, copies"
+    ui_item F "Fix what it found" "Play, replace or trash"
+    ui_item W "Poster wall" "Every cover on one web page"
+    echo ""
+    ui_section "Settings"
+    local _lib; _lib="$(ui_pref library)"
+    [[ -n "$_lib" ]] && _ui_short_path "$_lib" 50 _lib
+    ui_item M "My library folder" "${_lib:-not chosen}"
+    ui_item 5 "Folder names" "${MOVIE_NAME_PATTERN}"
+    ui_item_toggle 6 "Subtitles for new movies" "${MOVIE_SUBTITLES:-false}"
+    ui_item 7 "Low resolution is below" "${HEALTH_MIN_HEIGHT}p"
+    echo ""
+    ui_item B "Back to Main Menu" "" back
+    ui_prompt
+}
+
+# These work on the folder chosen before, so one screen can lead to the next
+_movie_wall_here() {
+    reset_statistics
+    start_operation "Poster Wall"
+    library_gallery "$TARGET_FOLDER"
+    end_operation
+    [[ -n "$GALLERY_FILE" ]] && ui_confirm "Open it in your browser?" y && gallery_open
+    ui_pause
+}
+_movie_details_here() {
+    reset_statistics
+    start_operation "Save Movie Details"
+    movie_details "$TARGET_FOLDER"
+    end_operation
+    ui_pause_next W "Poster wall" _movie_wall_here
+}
+_movie_health_here() {
+    reset_statistics
+    start_operation "Library Health"
+    library_health "$TARGET_FOLDER"
+    end_operation
+    local -a fix=()
+    (( ${#HEALTH_ITEMS[@]} > 0 )) && fix=(F "Fix the videos" handle_health_fix)
+    ui_pause_next "${fix[@]}" C "Get the missing covers" _covers_check_here D "Save the missing details" _movie_details_here
+}
+_covers_check_here() {
+    reset_statistics
+    start_operation "Check Cover Art"
+    local _make="$COVER_MAKE"; COVER_MAKE=false
+    check_cover_art "$TARGET_FOLDER"
+    _covers_offer_create
+    COVER_MAKE="$_make"
+    end_operation
+    ui_pause_next W "Poster wall" _movie_wall_here
+}
+
+_handle_movies_choice() {
+    local choice="$1" TPDB_CHOOSE=false
+    case "$choice" in
+        1)
+            get_directory_input || return 0
+            _movie_offer_choose
+            # a preview first; choices made in it are remembered for the real run
+            local _dry="$DRY_RUN"
+            DRY_RUN=true
+            start_operation "New Movies"
+            movie_new "$TARGET_FOLDER"
+            DRY_RUN="$_dry"
+            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] + STATS[movies_info] + STATS[covers_made] + STATS[movies_nomatch] > 0 )) &&
+               ui_confirm "Do this now?"; then
+                reset_statistics
+                movie_new "$TARGET_FOLDER"
+            else
+                DRY_RUN=true
+            fi
+            end_operation
+            DRY_RUN="$_dry"
+            ui_pause_next W "Poster wall" _movie_wall_here H "Library health" _movie_health_here
+            return 0
+            ;;
+        2)
+            get_directory_input || return 0
+            _movie_offer_choose
+            start_operation "Save Movie Details"
+            movie_details "$TARGET_FOLDER"
+            end_operation
+            ui_pause_next W "Poster wall" _movie_wall_here
+            return 0
+            ;;
+        3)
+            get_directory_input || return 0
+            _movie_offer_choose
+            local _dry="$DRY_RUN"
+            start_operation "Rename Movies"
+            movie_rename "$TARGET_FOLDER" false
+            if [[ "$DRY_RUN" != true ]] && (( STATS[movies_renamed] > 0 )) && ui_confirm "Rename $(plural "${STATS[movies_renamed]}" movie) now?"; then
+                reset_statistics
+                movie_rename "$TARGET_FOLDER" true
+            else
+                DRY_RUN=true    # the summary says "to rename"
+            fi
+            end_operation
+            DRY_RUN="$_dry"
+            ui_pause_next W "Poster wall" _movie_wall_here H "Library health" _movie_health_here
+            return 0
+            ;;
+        4)
+            get_directory_input || return 0
+            _movie_health_here
+            return 0
+            ;;
+        f|F) handle_health_fix; return 0 ;;
+        w|W)
+            get_directory_input || return 0
+            _movie_wall_here
+            return 0
+            ;;
+        m|M)
+            get_directory_input || return 0
+            ui_pref_set library "$TARGET_FOLDER"
+            library_stats_refresh 0
+            return 0
+            ;;
+        5)
+            echo ""
+            local pattern
+            ui_ask pattern "Folder names, with {title} {year} {studio} (now: ${MOVIE_NAME_PATTERN})"
+            if [[ "$pattern" == *"{title}"* && "$pattern" != */* ]]; then MOVIE_NAME_PATTERN="$pattern"
+            elif [[ -n "$pattern" ]]; then log_error "It needs {title}, and no /"; ui_pause; fi
+            return 0
+            ;;
+        6) toggle_flag MOVIE_SUBTITLES; return 0 ;;
+        7)
+            echo ""
+            local height
+            ui_ask height "Lowest height that is fine, such as 720 or 1080 (now: ${HEALTH_MIN_HEIGHT})"
+            [[ "$height" =~ ^[1-9][0-9]{2,3}$ ]] && HEALTH_MIN_HEIGHT="$height"
+            return 0
+            ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+handle_movies() {
+    run_menu_loop show_movies_menu _handle_movies_choice
+}
+
+# After a check that found something missing: offer to create it, from ThePornDB or
+# from a video frame, whichever the menu is set to.
+_covers_offer_create() {
+    (( ${STATS[covers_missing]:-0} + ${STATS[covers_backless]:-0} > 0 )) || return 0
+    local from="a video frame" fetch="$COVER_FETCH" show="$COVER_SHOW_PRESENT"
+    if _covers_menu_fetch; then COVER_FETCH=true; from="ThePornDB, else a video frame"; else COVER_FETCH=false; fi
+    echo ""
+    if ui_confirm "Create the missing covers now (from $from)?"; then
+        local TPDB_CHOOSE=false
+        [[ "$COVER_FETCH" == true ]] && _movie_offer_choose
+        COVER_MAKE=true COVER_SHOW_PRESENT=false
+        check_cover_art "$TARGET_FOLDER"
+        COVER_MAKE=false
+        [[ "$DRY_RUN" == true ]] || log_success "Done. Remove a cover you do not like and run again, or replace it by hand."
+    fi
+    COVER_FETCH="$fetch" COVER_SHOW_PRESENT="$show"
+}
+
 # Choice handler for the cover art menu
 _handle_covers_choice() {
     local choice="$1"
     case "$choice" in
         1)
             if get_directory_input; then
-                start_operation "Check Cover Art"
-                check_cover_art "$TARGET_FOLDER"
-                end_operation
-                ui_pause
+                _covers_check_here
             fi
             return 0
             ;;
@@ -1039,13 +1290,7 @@ _handle_covers_choice() {
                 if _covers_menu_fetch; then COVER_FETCH=true; else COVER_FETCH=false; fi
                 check_cover_art "$TARGET_FOLDER"
                 COVER_SHOW_PRESENT="$_show"
-                echo ""
-                if ui_confirm "Create the missing covers now?"; then
-                    COVER_MAKE=true
-                    check_cover_art "$TARGET_FOLDER"
-                    COVER_MAKE=false
-                    log_success "Done. Remove a cover you do not like and run again, or replace it by hand."
-                fi
+                _covers_offer_create
                 COVER_FETCH="$_fetch"
                 end_operation
                 ui_pause
@@ -1085,16 +1330,20 @@ handle_duplicates() {
 
 # Configure basic subtitle settings (model, format, language)
 _handle_subtitle_configure() {
+    local model_choice format_choice lang_choice
+    _draw_model_picker() {
     show_screen "Configure Subtitle Settings"
-
     ui_section "Whisper model (now: $WHISPER_MODEL)"
     ui_item 1 "tiny"   "Fastest, least accurate"
-    ui_item 2 "base"   "Balanced (default)"
-    ui_item 3 "small"  "Good accuracy"
-    ui_item 4 "medium" "Better accuracy"
-    ui_item 5 "large"  "Best accuracy, slowest"
+    ui_item 2 "base"   "Quick, misses more"
+    ui_item 3 "small"  "Best choice without a graphics card (default)"
+    ui_item 4 "medium" "About 3 times slower than small"
+    ui_item 5 "large"  "Slowest; for a graphics card"
     ui_prompt "Model"
-    ui_read_choice model_choice
+    }
+    local now=3
+    case "$WHISPER_MODEL" in tiny) now=1 ;; base) now=2 ;; medium) now=4 ;; large*) now=5 ;; esac
+    ui_pick model_choice _draw_model_picker "$now"
     case "$model_choice" in
         1) WHISPER_MODEL="tiny" ;;
         2) WHISPER_MODEL="base" ;;
@@ -1103,14 +1352,17 @@ _handle_subtitle_configure() {
         5) WHISPER_MODEL="large" ;;
     esac
 
-    echo ""
+    _draw_format_picker() {
+    show_screen "Configure Subtitle Settings"
     ui_section "Output format (now: $SUBTITLE_FORMAT)"
     ui_item 1 "srt"  "SubRip (default)"
     ui_item 2 "vtt"  "WebVTT"
     ui_item 3 "txt"  "Plain text"
     ui_item 4 "json" "JSON"
     ui_prompt "Format"
-    ui_read_choice format_choice
+    }
+    case "$SUBTITLE_FORMAT" in vtt) now=2 ;; txt) now=3 ;; json) now=4 ;; *) now=1 ;; esac
+    ui_pick format_choice _draw_format_picker "$now"
     case "$format_choice" in
         1) SUBTITLE_FORMAT="srt" ;;
         2) SUBTITLE_FORMAT="vtt" ;;
@@ -1341,7 +1593,7 @@ _handle_subtitles_choice() {
         1)
             if get_directory_input; then
                 start_operation "Generate Subtitles"
-                generate_subtitles_in_directory "$TARGET_FOLDER" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
+                SUBTITLE_CARD_FOLLOWS=true generate_subtitles_in_directory "$TARGET_FOLDER" "$WHISPER_MODEL" "$SUBTITLE_FORMAT" "$SUBTITLE_LANGUAGE" "$DRY_RUN"
                 end_operation
                 ui_pause
             fi
@@ -1425,9 +1677,10 @@ _handle_catalog_choice() {
         1)
             # Scan & catalog a drive or folder
             _catalog_require_jq || { ui_pause; return 0; }
-            show_screen "Scan & Catalog a Drive"
             local -a mounts=()
             mapfile -t mounts < <(catalog_detect_mounts)
+            _draw_drive_picker() {
+            show_screen "Scan & Catalog a Drive"
             ui_section "Drives found"
             if (( ${#mounts[@]} == 0 )); then
                 printf '  %s(none detected: browse for a folder or type a path)%s\n' "$UI_DIM" "$COLOR_RESET"
@@ -1441,8 +1694,9 @@ _handle_catalog_choice() {
             ui_item F "Browse for a folder" "" toggle
             ui_item T "Type a path" "" toggle
             ui_prompt "Choose"
+            }
             local pick scan_target=""
-            ui_read_choice pick
+            ui_pick pick _draw_drive_picker
             case "$pick" in
                 [1-9])
                     (( pick <= ${#mounts[@]} )) && scan_target="${mounts[$(( pick - 1 ))]}"
@@ -1475,6 +1729,7 @@ _handle_catalog_choice() {
         3)
             # Search catalog
             _catalog_require_jq || { ui_pause; return 0; }
+            _draw_filter_picker() {
             show_screen "Search Catalog"
             ui_section "Filter by media type"
             ui_item 1 "All media"
@@ -1482,7 +1737,9 @@ _handle_catalog_choice() {
             ui_item 3 "Images only"
             ui_item 4 "Audio only"
             ui_prompt "Filter"
-            ui_read_choice filter_choice
+            }
+            local filter_choice
+            ui_pick filter_choice _draw_filter_picker
 
             local media_filter="all"
             case "$filter_choice" in
@@ -1828,6 +2085,19 @@ _handle_settings_choice() {
             handle_granular_controls
             return 0
             ;;
+        o|O)
+            if [[ "${INCLUDE_ONLINE_ONLY:-false}" == true ]]; then INCLUDE_ONLINE_ONLY=false
+            elif ui_confirm "Files that are only in Dropbox or OneDrive will be downloaded when they are read. Turn on?"; then INCLUDE_ONLINE_ONLY=true; fi
+            return 0
+            ;;
+        t|T) run_menu_loop show_theme_menu _handle_theme_choice false; return 0 ;;
+        c|C)
+            if [[ "$(ui_pref covers)" == off ]]; then
+                ui_pref_set covers on
+                command -v chafa >/dev/null 2>&1 || { log_info "Pictures need chafa. Install it with: sudo apt install chafa"; ui_pause; }
+            else ui_pref_set covers off; fi
+            return 0
+            ;;
         5)
             handle_organize_settings
             return 0
@@ -2005,8 +2275,30 @@ _handle_main_menu_choice() {
             handle_junk
             return 0
             ;;
+        l|L)
+            handle_movies
+            return 0
+            ;;
         m|M)
             handle_music
+            return 0
+            ;;
+        f|F)
+            browse_directory
+            return 0
+            ;;
+        d|D)
+            toggle_flag DRY_RUN
+            return 0
+            ;;
+        u|U)
+            show_screen "Undo Last Change"
+            undo_organize_operation
+            ui_pause
+            return 0
+            ;;
+        '?')
+            ui_help show_main_menu
             return 0
             ;;
         q|Q)
@@ -2015,8 +2307,8 @@ _handle_main_menu_choice() {
             exit 0
             ;;
         *)
-            echo "Invalid choice"
-            sleep 1
+            log_error "Nothing on this menu has the key '$choice'. Press ? for help."
+            if [[ -t 0 && -t 1 ]]; then ui_flash 2; fi
             return 0
             ;;
     esac
@@ -2034,8 +2326,58 @@ show_reddit_menu() {
     fi
     ui_item 3 "Download Several Subreddits" "One folder each, one results list"
     echo ""
+    ui_section "Favourites"
+    ui_item 4 "Update favourites" "Only what is new, $(reddit_favorites_list | wc -l | tr -d ' ') saved"
+    ui_item 5 "Add favourites"
+    ui_item 6 "Remove favourites"
+    echo ""
     ui_item B "Back to Main Menu" "" back
     ui_prompt
+}
+
+_reddit_sort_menu() {
+    show_header
+    ui_title "WHICH POSTS?"
+    ui_item 1 "Hot" "What is popular now"
+    ui_item 2 "New" "Newest first"
+    ui_item 3 "Top" "Best of a period you choose"
+    ui_item 4 "Rising"
+    ui_item 5 "Controversial" "Of a period you choose"
+    echo ""
+    ui_item B "Back" "" back
+    ui_prompt
+}
+
+_reddit_time_menu() {
+    show_header
+    ui_title "FROM WHICH PERIOD?"
+    ui_item 1 "Past hour"
+    ui_item 2 "Today"
+    ui_item 3 "This week"
+    ui_item 4 "This month"
+    ui_item 5 "This year"
+    ui_item 6 "All time"
+    echo ""
+    ui_item B "Back" "" back
+    ui_prompt
+}
+
+# Ask for the sort order and, where it matters, the period. Sets pick_sort and
+# pick_time. Returns 1 when the user goes back.
+_reddit_pick_sort() {
+    local c
+    pick_sort=hot; pick_time=""
+    ui_pick c _reddit_sort_menu || return 1
+    case "$c" in
+        2) pick_sort=new ;; 3) pick_sort=top ;; 4) pick_sort=rising ;; 5) pick_sort=controversial ;;
+        b|B|ESC) return 1 ;;
+    esac
+    [[ "$pick_sort" == top || "$pick_sort" == controversial ]] || return 0
+    ui_pick c _reddit_time_menu || return 1
+    case "$c" in
+        1) pick_time=hour ;; 2) pick_time=day ;; 3) pick_time=week ;; 4) pick_time=month ;; 5) pick_time=year ;;
+        b|B|ESC) return 1 ;; *) pick_time=all ;;
+    esac
 }
 
 _handle_reddit_choice() {
@@ -2069,16 +2411,21 @@ _handle_reddit_choice() {
                 return 0
             fi
 
+            local pick_sort pick_time
+            _reddit_pick_sort || return 0
+            show_screen "r/${subreddit}, ${pick_sort}${pick_time:+ ($pick_time)}"
+
             local default_dir="$HOME/Pictures/reddit/${subreddit}"
             ui_ask output_dir "Output directory [${default_dir}]"
             [[ -z "$output_dir" ]] && output_dir="$default_dir"
+            output_dir="${output_dir/#\~/$HOME}"
 
             ui_ask max_images "Max images to download [200]"
             [[ -z "$max_images" || ! "$max_images" =~ ^[0-9]+$ ]] && max_images=200
 
             echo ""
             start_operation "Reddit Download: r/${subreddit}"
-            download_subreddit_images "$subreddit" "$output_dir" "$max_images"
+            download_subreddit_images "$subreddit" "$output_dir" "$max_images" "$pick_sort" "$pick_time"
             end_operation
             ui_pause
             return 0
@@ -2091,16 +2438,43 @@ _handle_reddit_choice() {
                 ui_pause
                 return 0
             fi
-            local base_dir
+            local base_dir pick_sort pick_time
+            _reddit_pick_sort || return 0
+            show_screen "Download Several Subreddits, ${pick_sort}${pick_time:+ ($pick_time)}"
             ui_ask base_dir "Folder to put them in [$HOME/Pictures/reddit]"
             [[ -z "$base_dir" ]] && base_dir="$HOME/Pictures/reddit"
+            base_dir="${base_dir/#\~/$HOME}"
             ui_ask max_images "Max items per subreddit [200]"
             [[ -z "$max_images" || ! "$max_images" =~ ^[0-9]+$ ]] && max_images=200
             echo ""
             start_operation "Reddit Download: several subreddits"
-            download_subreddits_batch "$base_dir" "$max_images" "$subreddits"
+            download_subreddits_batch "$base_dir" "$max_images" "$subreddits" "$pick_sort" "$pick_time"
             end_operation
             ui_pause
+            return 0
+            ;;
+        4)
+            show_screen "Update Favourites"
+            local base_dir
+            if [[ -n "$(reddit_favorites_list)" ]]; then
+                ui_ask base_dir "Folder they are in [$HOME/Pictures/reddit]"
+                [[ -z "$base_dir" ]] && base_dir="$HOME/Pictures/reddit"
+                base_dir="${base_dir/#\~/$HOME}"
+            fi
+            start_operation "Reddit: Update Favourites"
+            reddit_update_favorites "$base_dir"
+            end_operation
+            ui_pause
+            return 0
+            ;;
+        5|6)
+            local how=add names
+            [[ "$choice" == 6 ]] && how=remove
+            show_screen "Favourite Subreddits"
+            reddit_favorites_list | sed 's/^/  /'
+            echo ""
+            ui_ask names "Subreddits to $how, separated by commas or spaces"
+            [[ -n "$names" ]] && { reddit_favorites_edit "$how" "$names"; ui_pause; }
             return 0
             ;;
         b|B) return 1 ;;
@@ -2116,7 +2490,8 @@ handle_reddit() {
 interactive_menu() {
     local choice
     while true; do
-        show_main_menu
+        library_stats_refresh
+        ui_draw show_main_menu
         ui_read_choice choice || { echo ""; exit 0; }
         [[ "$choice" == ESC ]] && continue
         _handle_main_menu_choice "$choice"

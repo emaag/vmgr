@@ -87,10 +87,14 @@ fix_punctuation() {
 
     command -v perl &>/dev/null || { rm -f "$tmp"; log_warning "Punctuation fix needs perl"; return 1; }
 
+    # $start: the next text line begins a sentence. A line that merely continues
+    # the previous one (wrapped text, or a sentence split over cues) stays lowercase.
     perl -pe '
+        BEGIN { $start = 1 }
         next if /^WEBVTT/ || /-->/ || /^\d+\s*$/ || /^\s*$/;
         s/(?<![\w\x27])i(?![\w\x27])/I/g;
-        s/^([a-z])/\U$1/;
+        s/^([a-z])/\U$1/ if $start;
+        $start = (/[.!?]["\x27)\]]*\s*$/ && !/\.\.["\x27)\]]*\s*$/) ? 1 : 0;
     ' "$subtitle_file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] || { rm -f "$tmp"; log_warning "Punctuation fix failed"; return 1; }
 
     cat "$tmp" > "$subtitle_file"
@@ -242,7 +246,64 @@ _tidy_subtitle_timing() {
     return 0
 }
 
-# Pick a model by video length for --model auto: shorter videos get a bigger model.
+# Describe how much of the video the subtitles cover, so a short file over a long
+# video can be told apart from a failed run. Prints e.g.
+#   4 cues, 0:02 to 0:15 of 21:30
+#   No clear speech in 0:15 to 21:30
+# The second line names the longest stretch without cues, and only appears when it
+# is at least 2 minutes and half the video. SRT/VTT only; prints nothing when the
+# length is unknown. Args: subtitle_file format video_file
+_subtitle_coverage() {
+    local file="$1" format="$2" dur
+    [[ "$format" == srt || "$format" == vtt ]] && [[ -f "$file" ]] || return 0
+    command -v ffprobe &>/dev/null || return 0
+    dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$3" 2>/dev/null | head -n1)"
+    dur="${dur%%.*}"
+    [[ "$dur" =~ ^[0-9]+$ ]] && (( dur > 0 )) || return 0
+    LC_ALL=C awk -v dur="$dur" '
+        function secs(t,  p, n) {
+            sub(/[,.].*/, "", t); n = split(t, p, ":")
+            return n == 3 ? p[1] * 3600 + p[2] * 60 + p[3] : p[1] * 60 + p[2]
+        }
+        function clock(s) {
+            return s >= 3600 ? sprintf("%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60) \
+                             : sprintf("%d:%02d", s / 60, s % 60)
+        }
+        function gap(from, to) { if (to - from > glen) { glen = to - from; gs = from; ge = to } }
+        $2 == "-->" {
+            s = secs($1); e = secs($3)
+            if (!n++) first = s
+            gap(last + 0, s)
+            if (e > last) last = e
+        }
+        END {
+            if (!n) exit
+            gap(last, dur)
+            printf "%d cue%s, %s to %s of %s\n", n, (n == 1 ? "" : "s"), clock(first), clock(last), clock(dur)
+            if (glen >= 120 && glen * 2 >= dur) printf "No clear speech in %s to %s\n", clock(gs), clock(ge)
+        }
+    ' "$file"
+}
+
+# Number of CPU threads for one whisper process: the real cores, shared between
+# parallel jobs. Hyper-threads make it slower, not faster (4-core i5-8365U, small
+# model, 51 s clip: 77 s with 8 threads, 33 s with 4).
+# SUBTITLE_THREADS overrides it.
+_subtitle_threads() {
+    local cores="" jobs="${SUBTITLE_PARALLEL_JOBS:-1}"
+    [[ -n "${SUBTITLE_THREADS:-}" ]] && { echo "$SUBTITLE_THREADS"; return 0; }
+    if command -v lscpu &>/dev/null; then
+        cores="$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l | tr -d ' ')"
+    fi
+    [[ "$cores" =~ ^[1-9][0-9]*$ ]] || cores="$(sysctl -n hw.physicalcpu 2>/dev/null || nproc 2>/dev/null)"
+    [[ "$cores" =~ ^[1-9][0-9]*$ ]] || cores=4
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || jobs=1
+    cores=$(( cores / jobs ))
+    echo $(( cores > 0 ? cores : 1 ))
+}
+
+# Pick a model by video length for --model auto: small, or base for videos over
+# 2 hours. Bigger models took 3-4 times as long on a CPU without hearing better.
 # Args: video_file. Prints the model name.
 _auto_model_for() {
     local dur=0
@@ -251,10 +312,7 @@ _auto_model_for() {
         dur="${dur%%.*}"
     fi
     [[ "$dur" =~ ^[0-9]+$ ]] || dur=0
-    if   (( dur > 0 && dur <= 600 ));  then echo "medium"
-    elif (( dur > 0 && dur <= 2700 )); then echo "small"
-    else                                    echo "base"
-    fi
+    if (( dur > 7200 )); then echo "base"; else echo "small"; fi
 }
 
 # Path a finished subtitle should end up at. With SUBTITLE_LANG_TAG=true and an
@@ -449,6 +507,12 @@ _generate_single_subtitle() {
 
     [[ "$model" == "auto" ]] && model="$(_auto_model_for "$video_file")"
 
+    # turbo was not trained to translate: it would write the original language
+    if [[ "${SUBTITLE_TRANSLATE:-false}" == true && "$model" == *turbo ]]; then
+        log_warning "The turbo model cannot translate; using medium"
+        model="medium"
+    fi
+
     # whisper-ctranslate2 has no plain "large"; openai-whisper treats it as large-v3
     if [[ "$whisper_cmd" == "whisper-ctranslate2" && "$model" == "large" ]]; then
         model="large-v3"
@@ -475,7 +539,7 @@ _generate_single_subtitle() {
     local -a fp16_args=()
     if [[ "$device" == "cpu" ]]; then
         if [[ "$whisper_cmd" == "whisper-ctranslate2" ]]; then
-            fp16_args=("--compute_type" "int8" "--threads" "${SUBTITLE_THREADS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}")
+            fp16_args=("--compute_type" "int8" "--threads" "$(_subtitle_threads)")
         else
             fp16_args=("--fp16" "False")
         fi
@@ -714,6 +778,15 @@ _generate_single_subtitle() {
         elapsed_str="${elapsed}s"
     fi
     log_success "Generated: $(basename "$subtitle_file")  ${COLOR_WHITE}(${elapsed_str})${COLOR_RESET}"
+    local cover cover_line
+    cover="$(_subtitle_coverage "$subtitle_file" "$format" "$video_file")"
+    # A single video's coverage goes in the summary card; a background job cannot
+    # hand it over, so there (and with several videos) it is printed here
+    if [[ "${SUBTITLE_CARD_FOLLOWS:-false}" == true && "$file_total" -eq 1 && "${SUBTITLE_PARALLEL_JOBS:-1}" -le 1 ]]; then
+        SUBTITLE_CARD_COVERAGE="$cover"
+    elif [[ -n "$cover" ]]; then
+        while IFS= read -r cover_line; do log_info "$cover_line"; done <<< "$cover"
+    fi
     return 0
 }
 
@@ -735,6 +808,8 @@ _is_valid_subtitle() {
 
 # Generate subtitles for all videos in a directory using OpenAI Whisper.
 # Args: directory [model] [format] [language] [dry_run]
+# Set SUBTITLE_CARD_FOLLOWS=true when end_operation prints the summary card next,
+# so the totals are not shown twice.
 generate_subtitles_in_directory() {
     local directory="$1"
     local model="${2:-base}"
@@ -806,6 +881,9 @@ generate_subtitles_in_directory() {
     # 6. Collect video files
     local -a video_files
     mapfile -t video_files < <(find "${find_args[@]}" 2>/dev/null | sort)
+    local -a LOCAL_FILES=("${video_files[@]}")
+    drop_online_only "$directory" video
+    video_files=("${LOCAL_FILES[@]}")
 
     # 7. Apply SUBTITLE_MAX_FILES limit
     local max_files="${SUBTITLE_MAX_FILES:-0}"
@@ -941,7 +1019,12 @@ generate_subtitles_in_directory() {
     # 12. Summary
     local no_speech_note="" nospeech_here=$(( ${STATS[subtitles_no_speech]:-0} - nospeech_before ))
     (( nospeech_here > 0 )) && no_speech_note=", ${nospeech_here} with no speech"
-    log_info "Subtitle generation complete: $(( ${STATS[subtitles_generated]:-0} - gen_before )) generated, $(( ${STATS[files_skipped]:-0} - skip_before )) skipped${no_speech_note}"
+    local closing="Subtitle generation complete: $(( ${STATS[subtitles_generated]:-0} - gen_before )) generated, $(( ${STATS[files_skipped]:-0} - skip_before )) skipped${no_speech_note}"
+    if [[ "${SUBTITLE_CARD_FOLLOWS:-false}" == true ]]; then
+        log_message "INFO" "$closing"
+    else
+        log_info "$closing"
+    fi
     return 0
 }
 

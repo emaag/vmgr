@@ -19,7 +19,7 @@ The Video Manager Ultimate v1.1.0 now includes **AI-powered automatic subtitle g
 | Model  | Size  | Speed      | Accuracy | Best For                    |
 |--------|-------|------------|----------|-----------------------------|
 | tiny   | 75MB  | Very Fast  | Good     | Quick previews, testing     |
-| base   | 142MB | Fast       | Better   | Balanced usage (default)    |
+| base   | 142MB | Fast       | Better   | Quick, misses more          |
 | small  | 466MB | Moderate   | Great    | Production use              |
 | medium | 1.5GB | Slow       | Excellent| High-quality subtitles      |
 | large  | 2.9GB | Very Slow  | Best     | Maximum accuracy needed     |
@@ -153,7 +153,7 @@ bash ./models/download-ggml-model.sh base
 The script uses these defaults (can be changed in interactive menu or via command line):
 
 ```bash
-WHISPER_MODEL="base"        # Balanced speed/accuracy
+WHISPER_MODEL="small"       # Best choice without a GPU
 SUBTITLE_FORMAT="srt"       # Most compatible format
 SUBTITLE_LANGUAGE="auto"    # Automatic language detection
 ```

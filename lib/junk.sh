@@ -56,6 +56,10 @@ clean_junk() {
         ext=""
         [[ "$lower" == *.* ]] && ext="${lower##*.}"
         if [[ -n "${name_set[$lower]:-}" || ( -n "$ext" && -n "${ext_set[$ext]:-}" ) ]]; then
+            # movie details for Jellyfin or Kodi use .nfo too: those are not junk
+            if [[ "$ext" == nfo ]] && head -c 4096 "$file" 2>/dev/null | grep -qE '<(movie|tvshow|season|episodedetails|musicvideo|artist|album)[ >]'; then
+                continue
+            fi
             size=$(get_file_size "$file")
             found+=("$file")
             sizes+=("${size:-0}")
