@@ -125,6 +125,23 @@ test_copies_are_compared_first() {
     _teardown
 }
 
+test_unfinished_downloads() {
+    _setup
+    # reserved in full, nothing there yet; twice, so they look like copies of each other
+    dd if=/dev/zero of="$LIB/Small/new.mp4" bs=1024 count=3000 2>/dev/null
+    cp "$LIB/Small/new.mp4" "$LIB/Small/new2.mp4"
+    # most of it is there, but the end is still blank
+    { head -c 400000 /dev/urandom; head -c 200000 /dev/zero; } > "$LIB/Small/most.mp4"
+    _check
+    assert_equals "bad dup low part part part short " "$(_kinds)" "unfinished: a kind of its own, neither broken nor copies"
+    _open part
+    assert_equals "Small/most.mp4" "$HEALTH_REL" "unfinished: also when only the end is missing"
+    assert_contains "Let the download finish" "$(show_health_video)" "unfinished: says to wait"
+    _health_blank "$LIB/Good/a.mp4"; assert_equals "1" "$?" "unfinished: not a finished video"
+    _health_blank "$LIB/$BAD"; assert_equals "1" "$?" "unfinished: not a small broken file"
+    _teardown
+}
+
 test_third_copy_stays_on_the_list() {
     _setup
     cp -p "$LIB/Good/a.mp4" "$LIB/Good/c.mp4"; _check; _open dup

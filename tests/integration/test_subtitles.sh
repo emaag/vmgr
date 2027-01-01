@@ -167,6 +167,45 @@ test_subtitles_coverage_goes_to_the_card_for_one_video() {
     _restore_path; _teardown
 }
 
+_cue_text() { grep -vE '^[0-9]+$|-->|^$' "$1" | tr '\n' ' '; }
+
+test_subtitles_scraps_are_joined() {
+    _setup
+    command -v perl >/dev/null || { assert_equals "1" "1" "scraps skipped (no perl)"; _teardown; return; }
+    local f="$TEST_TMPDIR/s.srt" before
+    printf '1\n00:00:12,180 --> 00:00:18,180\nA student informed me that they got into\nan argument in front of the class, which\n\n2\n00:00:18,220 --> 00:00:18,340\nis\n\n3\n00:00:18,380 --> 00:00:20,940\nabsolutely unacceptable at my school.\n\n4\n00:00:25,000 --> 00:00:25,200\nYes.\n' > "$f"
+    before="$(_cue_text "$f")"
+    _join_subtitle_scraps "$f" srt
+    assert_equals "$before" "$(_cue_text "$f")" "scraps: no word is lost or moved"
+    assert_contains $'in front of the class,\n\n2\n' "$(cat "$f")" "scraps: divided at the comma"
+    assert_contains $'--> 00:00:20,940\nwhich is absolutely unacceptable at my\nschool.' "$(cat "$f")" "scraps: the lone word joins its sentence"
+    assert_contains $'3\n00:00:25,000 --> 00:00:25,200\nYes.' "$(cat "$f")" "scraps: a cue after a pause stays on its own"
+    printf '1\n00:00:01,000 --> 00:00:06,000\nWe are going to ask for some help from Dr.\n\n2\n00:00:06,040 --> 00:00:09,000\nAllen about the files on the desk today.\n' > "$f"
+    _join_subtitle_scraps "$f" srt
+    assert_not_contains $'Dr.\n\n' "$(cat "$f")" "scraps: a title is not the end of a sentence"
+    _teardown
+}
+
+test_subtitles_scraps_leave_the_rest_alone() {
+    _setup
+    command -v perl >/dev/null || { assert_equals "1" "1" "scraps skipped (no perl)"; _teardown; return; }
+    local f="$TEST_TMPDIR/s.srt" name body
+    while IFS='|' read -r name body; do
+        printf '%b' "$body" > "$f"; cp "$f" "$f.before"
+        _join_subtitle_scraps "$f" srt
+        assert_equals "$(cat "$f.before")" "$(cat "$f")" "scraps: $name"
+    done <<'CASES'
+whole sentences are not touched|1\n00:00:01,000 --> 00:00:03,000\nOne sentence here.\n\n2\n00:00:03,040 --> 00:00:05,000\nAnother one.\n\n
+speaker labels are not touched|1\n00:00:01,000 --> 00:00:03,000\n[SPEAKER_00]: and then\n\n2\n00:00:03,040 --> 00:00:03,200\n[SPEAKER_01]: no\n\n
+languages without spaces are not touched|1\n00:00:01,000 --> 00:00:03,000\n今日は\n\n2\n00:00:03,040 --> 00:00:03,200\n天気\n\n
+a file it cannot read is not touched|1\nnot a time\nhello\n\n
+CASES
+    printf '1\n00:00:01,000 --> 00:00:03,000\nJe suis allé à la\n\n2\n00:00:03,040 --> 00:00:03,200\nforêt\n' > "$f"
+    _join_subtitle_scraps "$f" srt
+    assert_contains "Je suis allé à la forêt" "$(cat "$f")" "scraps: accents survive"
+    _teardown
+}
+
 test_subtitles_turbo_does_not_translate() {
     _setup; _setup_mock_whisper
     mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/movie.mp4"
