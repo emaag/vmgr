@@ -434,6 +434,58 @@ rename_transform_for_pattern() {
 # BULK RENAME OPERATIONS
 ################################################################################
 
+# Subtitle files directly in a folder, listed once so a rename of many videos
+# does not read the folder again for each one
+declare -ga _SUBTITLE_NAMES=()
+_load_subtitle_names() {
+    local f
+    _SUBTITLE_NAMES=()
+    while IFS= read -r -d '' f; do
+        _SUBTITLE_NAMES+=("${f##*/}")
+    done < <(find "$1" -maxdepth 1 -type f \( -iname "*.srt" -o -iname "*.vtt" -o -iname "*.ass" \
+        -o -iname "*.ssa" -o -iname "*.sub" -o -iname "*.idx" \) -print0 2>/dev/null)
+}
+
+# Give a renamed video's subtitles its new name: "old.srt", "old.en.srt" and
+# "old_EN.vtt" follow "old.mp4". Never overwrites. Run _load_subtitle_names first.
+# Args: $1 - folder, $2 - old video name, $3 - new video name, $4 - dry run
+# Adds to _SUBTITLES_RENAMED.
+_SUBTITLES_RENAMED=0
+_rename_subtitles_of() {
+    local dir="$1" old="${2%.*}" new="${3%.*}" dry_run="${4:-false}" name rest ext owner
+    local language='^(\.[[:alpha:]]{2,}(-[[:alnum:]]{2,4})?|[_-][[:alpha:]]{2})*\.[[:alnum:]]+$'
+    [[ "$old" != "$new" ]] || return 0
+    for name in ${_SUBTITLE_NAMES[@]+"${_SUBTITLE_NAMES[@]}"}; do
+        [[ "$name" == "$old"* ]] || continue
+        rest="${name#"$old"}"
+        [[ "$rest" =~ $language && -f "$dir/$name" ]] || continue
+        # "Show.extra.en.srt" belongs to "Show.extra.mp4" when there is one
+        owner="${name%.*}"
+        while (( ${#owner} > ${#old} )); do
+            for ext in mp4 mkv avi mov wmv flv webm m4v mpg mpeg 3gp; do
+                [[ -e "$dir/$owner.$ext" ]] && continue 3
+            done
+            owner="${owner%[._-]*}"
+        done
+        if [[ -e "$dir/$new$rest" && ! "$dir/$new$rest" -ef "$dir/$name" ]]; then
+            log_warning "Subtitles not renamed, the name is taken: $new$rest"
+            continue
+        fi
+        if [[ "$dry_run" == true ]]; then
+            log_message "DRYRUN" "Would rename: $name -> $new$rest"
+        elif move_exact "$dir/$name" "$dir/$new$rest" 2>/dev/null; then
+            undo_record "$dir/$name" "$dir/$new$rest"
+            log_message "RENAME" "Success: $name -> $new$rest"
+        else
+            log_error "Failed to rename: $name"
+            continue
+        fi
+        echo "    + $new$rest"
+        _SUBTITLES_RENAMED=$((_SUBTITLES_RENAMED + 1))
+    done
+    return 0
+}
+
 # Shared engine: apply transform_fn to every video file in directory
 _apply_transform_to_directory() {
     local directory="$1"
@@ -459,6 +511,8 @@ _apply_transform_to_directory() {
     fi
 
     echo ""
+    _load_subtitle_names "$directory"
+    _SUBTITLES_RENAMED=0
 
     while IFS= read -r -d '' file; do
         [[ "${file##*/}" == .* ]] && continue
@@ -501,6 +555,7 @@ _apply_transform_to_directory() {
                 fi
                 ((STATS[files_previewed]++))
                 log_message "DRYRUN" "Would rename: $filename -> $new_filename"
+                _rename_subtitles_of "$directory" "$filename" "$new_filename" true
             else
                 if [[ -e "$new_path" && "$new_path" -ef "$file" ]]; then
                     # case-only rename on a case-insensitive filesystem: go via a temp name
@@ -518,6 +573,7 @@ _apply_transform_to_directory() {
                     fi
                     undo_record "$file" "$new_path"
                     log_message "RENAME" "Success: $filename -> $new_filename"
+                    _rename_subtitles_of "$directory" "$filename" "$new_filename"
                     ((renamed_count++))
                     ((STATS[files_renamed]++))
                 else
@@ -536,6 +592,7 @@ _apply_transform_to_directory() {
         log_info "Dry run complete - no files were actually renamed"
     else
         log_success "Renamed $renamed_count out of $file_count video files"
+        if (( _SUBTITLES_RENAMED > 0 )); then log_info "Subtitle files renamed with them: $_SUBTITLES_RENAMED"; fi
     fi
 }
 

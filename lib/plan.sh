@@ -202,6 +202,8 @@ plan_apply() {
     log_info "Applying $total planned move(s): $root -> $dest_root"
     local src dst moved=0 done_already=0 missing=0 conflict=0 failed=0 left=0 dropped=false cur=0
     local -A sdirs=()
+    local renames=false
+    if grep -q '^# type: rename$' "$planfile"; then renames=true; _load_subtitle_names "$root"; fi
     while IFS=$'\t' read -r src dst; do
         [[ -n "$src" && "$src" != \#* ]] || continue
         cur=$(( cur + 1 ))
@@ -220,6 +222,8 @@ plan_apply() {
         if mkdir -p -- "$(dirname "$dest_root/$dst")" 2>/dev/null && mv -n -- "$root/$src" "$dest_root/$dst" 2>/dev/null && [[ ! -e "$root/$src" ]]; then
             undo_record "$root/$src" "$dest_root/$dst"
             moved=$(( moved + 1 )); sdirs["$(dirname "$root/$src")"]=1
+            # a rename plan holds only videos directly in the folder; their subtitles follow
+            [[ "$renames" == true && "$root" == "$dest_root" && "$src$dst" != */* ]] && _rename_subtitles_of "$root" "$src" "$dst"
         elif [[ ! -d "$root" ]]; then
             dropped=true; left=$(( left + 1 ))
         else
