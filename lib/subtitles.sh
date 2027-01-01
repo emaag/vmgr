@@ -124,6 +124,29 @@ _print_subtitle_progress() {
         "$bar" "$current" "$total" "$pct" "$status" "${label:0:60}" >&2
 }
 
+# The words to expect (--prompt), ending like a sentence: Whisper copies the style of
+# its hint, so bare words make it leave out capitals and full stops. The words keep
+# their capitals, because Whisper copies those too.
+_subtitle_hint() {
+    local hint="$1"
+    hint="${hint#"${hint%%[![:space:]]*}"}"
+    hint="${hint%"${hint##*[![:space:]]}"}"
+    hint="${hint%,}"
+    [[ -n "$hint" ]] || return 0
+    case "$hint" in
+        *[.!?]|*…|*。|*！|*？) ;;
+        *) hint="${hint}." ;;
+    esac
+    printf '%s\n' "$hint"
+}
+
+# True when this whisper-ctranslate2 knows --hotwords (older versions do not)
+_whisper_has_hotwords() {
+    local help
+    help="$("$1" --help 2>/dev/null)"
+    [[ "$help" == *--hotwords* ]]
+}
+
 # Drop cues that contain no letters or digits. Over silence, music and noise
 # Whisper writes filler such as "." or "..." with long timestamps; keeping it
 # makes a video look subtitled when it is not.
@@ -178,6 +201,128 @@ _clean_subtitle_cues() {
     rm -f "$tmp"
     # No cues at all (VAD removed everything) also means no speech
     (( kept > 0 ))
+}
+
+# Whisper often times the first word of a line far too early, on some noise before it:
+# "Do", 20 seconds of nothing, "you want to go?". The cue then shows too soon and is
+# gone when the line is spoken. Use the word times to start such a line where the rest
+# of it is, and to divide a cue that has a long silence in the middle.
+# Args: srt_file json_file (Whisper's own output, with word timestamps). The file is
+# left as it is when the two do not hold the same text.
+_retime_subtitle_cues() {
+    local file="$1" json="$2" tmp
+    [[ -f "$file" && -f "$json" ]] || return 0
+    command -v perl &>/dev/null || return 0
+    tmp="$(mktemp)" || return 0
+    SUB_WIDTH="${SUBTITLE_MAX_LINE_WIDTH:-42}" SUB_JSON="$json" \
+    perl -CSD -Mutf8 -0777 -e '
+        eval { require JSON::PP; 1 } or exit 1;
+        my $SILENCE = 2000;   # ms between two words that makes them separate lines
+        my $SCRAP = 3;        # so many words before a silence belong to what follows it
+        my $W = $ENV{SUB_WIDTH};
+        sub ms { my ($h,$m,$s,$f)=@_; (($h*60+$m)*60+$s)*1000+$f }
+        sub ts { my $t=int(shift); sprintf("%02d:%02d:%02d,%03d", int($t/3600000), int($t/60000)%60, int($t/1000)%60, $t%1000) }
+        sub wrap {
+            my @l = ("");
+            for my $w (@_) {
+                if ($l[-1] eq "") { $l[-1] = $w }
+                elsif (length($l[-1]) + 1 + length($w) <= $W) { $l[-1] .= " $w" }
+                else { push @l, $w }
+            }
+            join("\n", @l);
+        }
+        open(my $fh, "<:raw", $ENV{SUB_JSON}) or exit 1;
+        my $data = eval { JSON::PP::decode_json(<$fh>) } or exit 1;
+        # The word each letter of the whole text came from
+        my ($all, @at) = ("");
+        for my $seg (@{$data->{segments} || []}) {
+            for my $w (@{$seg->{words} || []}) {
+                (my $t = $w->{word}) =~ s/\s+//g;
+                $all .= $t;
+                push @at, ([$w->{start} * 1000, $w->{end} * 1000]) x length($t);
+            }
+        }
+        my ($in, $pos, @cues) = (scalar <STDIN>, 0);
+        for my $blk (split /\n{2,}/, $in) {
+            next unless $blk =~ /\S/;
+            $blk =~ /^\s*\d+\s*\n(\d+):(\d+):(\d+),(\d+)\s*-->\s*(\d+):(\d+):(\d+),(\d+)[ \t]*\n(.*)/s or exit 1;
+            my ($s, $e, $t) = (ms($1,$2,$3,$4), ms($5,$6,$7,$8), $9);
+            $t =~ s/\s+$//;
+            my @w;
+            for my $w (split " ", $t) {
+                exit 1 if substr($all, $pos, length $w) ne $w;
+                push @w, { t => $w, s => $at[$pos][0], e => $at[$pos + length($w) - 1][1] };
+                $pos += length $w;
+            }
+            push @cues, { s => $s, e => $e, text => $t, words => \@w };
+        }
+        my @out;
+        for my $c (@cues) {
+            my @parts = ([]);
+            for my $w (@{$c->{words}}) {
+                my $p = $parts[-1];
+                if (@$p && $w->{s} - $p->[-1]{e} >= $SILENCE) {
+                    # Words since the last full stop or comma go with the rest of their sentence
+                    my @scrap;
+                    unshift @scrap, pop @$p while @$p && $p->[-1]{t} !~ /[.!?,;:\x{2026}]["\x27\x{201D})]*$/;
+                    if (@scrap > $SCRAP) { push @$p, @scrap; @scrap = () }
+                    # ... and so do one or two words that do not make a sentence ("Oh,")
+                    if (@$p && @$p <= 2 && $p->[-1]{t} !~ /[.!?\x{2026}]["\x27\x{201D})]*$/) { unshift @scrap, splice @$p }
+                    my $s = $w->{s} - 250 * @scrap;
+                    for my $x (@scrap) { $x->{s} = $s; $x->{e} = $s += 250 }
+                    if (@$p) { push @parts, [@scrap] } else { $parts[-1] = [@scrap] }
+                }
+                push @{$parts[-1]}, $w;
+            }
+            if (@parts == 1 && $parts[0][0]{s} < $c->{s} + $SILENCE) { push @out, [$c->{s}, $c->{e}, $c->{text}]; next }
+            push @out, [$_->[0]{s}, $_->[-1]{e}, wrap(map { $_->{t} } @$_)] for @parts;
+        }
+        my $n = 0;
+        print join("\n\n", map { ++$n . "\n" . ts($_->[0]) . " --> " . ts($_->[1]) . "\n" . $_->[2] } @out), "\n\n" if @out;
+    ' < "$file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] && cat "$tmp" > "$file"
+    rm -f "$tmp"
+    return 0
+}
+
+# Whisper sometimes writes the same line again and again in flashes. Two equal cues in
+# a row become one when either is too short to read, and a line of three words or more
+# that comes back faster than anyone can speak is dropped. SRT only.
+_merge_subtitle_repeats() {
+    local file="$1" format="$2" tmp
+    [[ "$format" == "srt" && -f "$file" ]] || return 0
+    command -v perl &>/dev/null || return 0
+    tmp="$(mktemp)" || return 0
+    perl -CSD -Mutf8 -0777 -e '
+        my ($FLASH, $NEAR, $LONGEST, $WORD) = (700, 500, 7000, 120);   # ms
+        sub ms { my ($h,$m,$s,$f)=@_; (($h*60+$m)*60+$s)*1000+$f }
+        sub ts { my $t=int(shift); sprintf("%02d:%02d:%02d,%03d", int($t/3600000), int($t/60000)%60, int($t/1000)%60, $t%1000) }
+        my ($in, @out) = (scalar <STDIN>);
+        for my $blk (split /\n{2,}/, $in) {
+            next unless $blk =~ /\S/;
+            $blk =~ /^\s*\d+\s*\n(\d+):(\d+):(\d+),(\d+)\s*-->\s*(\d+):(\d+):(\d+),(\d+)[ \t]*\n(.*)/s or exit 1;
+            my $c = { s => ms($1,$2,$3,$4), e => ms($5,$6,$7,$8), text => $9 };
+            $c->{text} =~ s/\s+$//;
+            my @w = lc($c->{text}) =~ /[\w\x27]+/g;
+            $c->{key} = "@w";
+            my $len = $c->{e} - $c->{s};
+            my $p = $out[-1];
+            if ($p && @w && $c->{s} - $p->{e} <= $NEAR) {
+                my $too_fast = @w >= 3 && $len < $WORD * @w;
+                if ($p->{key} eq $c->{key}) {
+                    if ($too_fast || (($len < $FLASH || $p->{e} - $p->{s} < $FLASH) && $c->{e} - $p->{s} <= $LONGEST)) {
+                        $p->{e} = $c->{e} if $c->{e} > $p->{e};
+                        next;
+                    }
+                }
+                elsif ($too_fast && @out > 1 && $out[-2]{key} eq $c->{key}) { next }
+            }
+            push @out, $c;
+        }
+        my $n = 0;
+        print join("\n\n", map { ++$n . "\n" . ts($_->{s}) . " --> " . ts($_->{e}) . "\n" . $_->{text} } @out), "\n\n" if @out;
+    ' < "$file" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]] && cat "$tmp" > "$file"
+    rm -f "$tmp"
+    return 0
 }
 
 # Whisper ends a cue wherever the text runs out of room, which leaves scraps such as
@@ -650,7 +795,16 @@ _generate_single_subtitle() {
         --logprob_threshold "${SUBTITLE_LOGPROB_THRESHOLD:--1.0}"
         --compression_ratio_threshold "${SUBTITLE_COMPRESSION_THRESHOLD:-2.4}"
     )
-    [[ -n "${SUBTITLE_INITIAL_PROMPT:-}" ]] && quality_args+=(--initial_prompt "$SUBTITLE_INITIAL_PROMPT")
+    local hint; hint="$(_subtitle_hint "${SUBTITLE_INITIAL_PROMPT:-}")"
+    if [[ -n "$hint" ]]; then
+        # The initial prompt only reaches the first half minute, because earlier
+        # text is not carried along (above). Hotwords go with every part.
+        if [[ "$whisper_cmd" == "whisper-ctranslate2" ]] && _whisper_has_hotwords "$whisper_cmd"; then
+            quality_args+=(--hotwords "$hint")
+        else
+            quality_args+=(--initial_prompt "$hint")
+        fi
+    fi
     if [[ "${SUBTITLE_SPLIT_LINES:-true}" == true ]]; then
         quality_args+=(--word_timestamps True
                        --max_line_width "${SUBTITLE_MAX_LINE_WIDTH:-42}"
@@ -758,12 +912,19 @@ _generate_single_subtitle() {
         [[ -n "$audio_dir" ]] && rm -rf "$audio_dir"
         return 130
     fi
+    # For SRT, also have the time of every word (JSON), to correct the cues with.
+    # "all" writes several files, so they go to the temp folder, not by the video.
+    local write_format="$format" write_dir="$output_dir"
+    if [[ "$format" == "srt" && -n "$audio_dir" && "${SUBTITLE_SPLIT_LINES:-true}" == true \
+          && "${SUBTITLE_TIDY_TIMING:-true}" == true ]]; then
+        write_format="all"; write_dir="$audio_dir"
+    fi
     run_with_timeout "${SUBTITLE_TIMEOUT:-7200}" \
         "$whisper_cmd" "$input_file" \
         --model "$model" \
-        --output_format "$format" \
+        --output_format "$write_format" \
         "${lang_args[@]}" \
-        --output_dir "$output_dir" \
+        --output_dir "$write_dir" \
         --device "$device" \
         --verbose False \
         "${quality_args[@]}" \
@@ -807,6 +968,14 @@ _generate_single_subtitle() {
         return 130
     fi
     _SUBTITLE_WPID=""
+    if [[ $rc -eq 0 && "$write_format" == "all" ]]; then
+        local written="${audio_dir}/$(basename "${video_file%.*}")"
+        _retime_subtitle_cues "${written}.srt" "${written}.json"
+        if [[ -f "${written}.srt" ]] && ! cat "${written}.srt" > "$expected_subtitle"; then
+            log_error "Could not write $(basename "$expected_subtitle")"
+            rc=1
+        fi
+    fi
     [[ -n "$audio_dir" ]] && rm -rf "$audio_dir"
 
     # On failure or timeout, remove any partial file whisper may have written so
@@ -849,6 +1018,7 @@ _generate_single_subtitle() {
     fi
 
     if [[ "${SUBTITLE_TIDY_TIMING:-true}" == true && -f "$subtitle_file" ]]; then
+        _merge_subtitle_repeats "$subtitle_file" "$format"
         [[ "${SUBTITLE_SPLIT_LINES:-true}" == true ]] && _join_subtitle_scraps "$subtitle_file" "$format"
         _tidy_subtitle_timing "$subtitle_file" "$format"
     fi
