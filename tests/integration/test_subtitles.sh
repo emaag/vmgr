@@ -126,6 +126,43 @@ test_subtitles_fix_punctuation_keeps_wrapped_lines_lowercase() {
     _teardown
 }
 
+test_subtitles_threads_use_real_cores() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/cpu"
+    printf '#!/bin/sh\nprintf "# CORE,SOCKET\\n0,0\\n0,0\\n1,0\\n1,0\\n2,0\\n2,0\\n3,0\\n3,0\\n"\n' > "$TEST_TMPDIR/cpu/lscpu"
+    chmod +x "$TEST_TMPDIR/cpu/lscpu"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/cpu:$PATH"
+    assert_equals "4" "$(_subtitle_threads)" "threads: real cores, not hyper-threads"
+    assert_equals "2" "$(SUBTITLE_PARALLEL_JOBS=2 _subtitle_threads)" "threads: shared between parallel jobs"
+    assert_equals "1" "$(SUBTITLE_PARALLEL_JOBS=8 _subtitle_threads)" "threads: at least one"
+    assert_equals "6" "$(SUBTITLE_THREADS=6 _subtitle_threads)" "threads: override wins"
+    export PATH="$saved"
+    _teardown
+}
+
+test_subtitles_auto_model() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/probe"
+    printf '#!/bin/sh\necho "${MOCK_DURATION}"\n' > "$TEST_TMPDIR/probe/ffprobe"
+    chmod +x "$TEST_TMPDIR/probe/ffprobe"
+    local saved="$PATH"; export PATH="$TEST_TMPDIR/probe:$PATH"
+    assert_equals "small" "$(MOCK_DURATION=300.5 _auto_model_for v.mp4)" "auto model: small for a short video"
+    assert_equals "base" "$(MOCK_DURATION=9000 _auto_model_for v.mp4)" "auto model: base over 2 hours"
+    assert_equals "small" "$(MOCK_DURATION=N/A _auto_model_for v.mp4)" "auto model: small when the length is unknown"
+    export PATH="$saved"
+    _teardown
+}
+
+test_subtitles_turbo_does_not_translate() {
+    _setup; _setup_mock_whisper
+    mkdir -p "$TEST_TMPDIR/v"; touch "$TEST_TMPDIR/v/movie.mp4"
+    SUBTITLE_TRANSLATE=true
+    MOCK_WHISPER_ARGS="$TEST_TMPDIR/args" generate_subtitles_in_directory "$TEST_TMPDIR/v" turbo srt auto false >/dev/null 2>&1
+    SUBTITLE_TRANSLATE=false
+    assert_contains "--model medium" "$(cat "$TEST_TMPDIR/args")" "turbo: medium is used for translation"
+    _restore_path; _teardown
+}
+
 test_subtitles_coverage() {
     _setup
     mkdir -p "$TEST_TMPDIR/probe"

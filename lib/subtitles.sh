@@ -285,7 +285,25 @@ _subtitle_coverage() {
     ' "$file"
 }
 
-# Pick a model by video length for --model auto: shorter videos get a bigger model.
+# Number of CPU threads for one whisper process: the real cores, shared between
+# parallel jobs. Hyper-threads make it slower, not faster (4-core i5-8365U, small
+# model, 51 s clip: 77 s with 8 threads, 33 s with 4).
+# SUBTITLE_THREADS overrides it.
+_subtitle_threads() {
+    local cores="" jobs="${SUBTITLE_PARALLEL_JOBS:-1}"
+    [[ -n "${SUBTITLE_THREADS:-}" ]] && { echo "$SUBTITLE_THREADS"; return 0; }
+    if command -v lscpu &>/dev/null; then
+        cores="$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l | tr -d ' ')"
+    fi
+    [[ "$cores" =~ ^[1-9][0-9]*$ ]] || cores="$(sysctl -n hw.physicalcpu 2>/dev/null || nproc 2>/dev/null)"
+    [[ "$cores" =~ ^[1-9][0-9]*$ ]] || cores=4
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || jobs=1
+    cores=$(( cores / jobs ))
+    echo $(( cores > 0 ? cores : 1 ))
+}
+
+# Pick a model by video length for --model auto: small, or base for videos over
+# 2 hours. Bigger models took 3-4 times as long on a CPU without hearing better.
 # Args: video_file. Prints the model name.
 _auto_model_for() {
     local dur=0
@@ -294,10 +312,7 @@ _auto_model_for() {
         dur="${dur%%.*}"
     fi
     [[ "$dur" =~ ^[0-9]+$ ]] || dur=0
-    if   (( dur > 0 && dur <= 600 ));  then echo "medium"
-    elif (( dur > 0 && dur <= 2700 )); then echo "small"
-    else                                    echo "base"
-    fi
+    if (( dur > 7200 )); then echo "base"; else echo "small"; fi
 }
 
 # Path a finished subtitle should end up at. With SUBTITLE_LANG_TAG=true and an
@@ -492,6 +507,12 @@ _generate_single_subtitle() {
 
     [[ "$model" == "auto" ]] && model="$(_auto_model_for "$video_file")"
 
+    # turbo was not trained to translate: it would write the original language
+    if [[ "${SUBTITLE_TRANSLATE:-false}" == true && "$model" == *turbo ]]; then
+        log_warning "The turbo model cannot translate; using medium"
+        model="medium"
+    fi
+
     # whisper-ctranslate2 has no plain "large"; openai-whisper treats it as large-v3
     if [[ "$whisper_cmd" == "whisper-ctranslate2" && "$model" == "large" ]]; then
         model="large-v3"
@@ -518,7 +539,7 @@ _generate_single_subtitle() {
     local -a fp16_args=()
     if [[ "$device" == "cpu" ]]; then
         if [[ "$whisper_cmd" == "whisper-ctranslate2" ]]; then
-            fp16_args=("--compute_type" "int8" "--threads" "${SUBTITLE_THREADS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}")
+            fp16_args=("--compute_type" "int8" "--threads" "$(_subtitle_threads)")
         else
             fp16_args=("--fp16" "False")
         fi

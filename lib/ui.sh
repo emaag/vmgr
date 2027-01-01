@@ -1331,14 +1331,14 @@ _handle_subtitle_configure() {
     show_screen "Configure Subtitle Settings"
     ui_section "Whisper model (now: $WHISPER_MODEL)"
     ui_item 1 "tiny"   "Fastest, least accurate"
-    ui_item 2 "base"   "Balanced (default)"
-    ui_item 3 "small"  "Good accuracy"
-    ui_item 4 "medium" "Better accuracy"
-    ui_item 5 "large"  "Best accuracy, slowest"
+    ui_item 2 "base"   "Quick, misses more"
+    ui_item 3 "small"  "Best choice without a graphics card (default)"
+    ui_item 4 "medium" "About 3 times slower than small"
+    ui_item 5 "large"  "Slowest; for a graphics card"
     ui_prompt "Model"
     }
-    local now=2
-    case "$WHISPER_MODEL" in tiny) now=1 ;; small) now=3 ;; medium) now=4 ;; large*) now=5 ;; esac
+    local now=3
+    case "$WHISPER_MODEL" in tiny) now=1 ;; base) now=2 ;; medium) now=4 ;; large*) now=5 ;; esac
     ui_pick model_choice _draw_model_picker "$now"
     case "$model_choice" in
         1) WHISPER_MODEL="tiny" ;;

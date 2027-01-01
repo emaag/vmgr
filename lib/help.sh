@@ -96,8 +96,8 @@ TXT
         show_subtitle_menu) cat <<'TXT'
 Writes subtitles by listening to the video, on your own computer (Whisper).
 
-1 does a folder. Model "base" is quick; "small" and "medium" hear better but take
-longer. With an NVIDIA card, turn on GPU in Advanced Settings.
+1 does a folder. Model "small" is the best choice without a graphics card; "base"
+is quicker but misses more. With an NVIDIA card, turn on GPU in Advanced Settings.
 TXT
         ;;
         show_music_menu) cat <<'TXT'

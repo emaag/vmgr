@@ -218,7 +218,7 @@ vmgr subtitles --model base --format srt ~/Videos/<Tab>
 
 ### Whisper Models
 - `tiny` - Fastest, least accurate
-- `base` - Good balance (default)
+- `base` - Quick, misses more
 - `small` - Better accuracy
 - `medium` - High accuracy
 - `large` - Best accuracy, slowest
