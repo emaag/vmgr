@@ -490,7 +490,7 @@ _tidy_subtitle_timing() {
 # Describe how much of the video the subtitles cover, so a short file over a long
 # video can be told apart from a failed run. Prints e.g.
 #   4 cues, 0:02 to 0:15 of 21:30
-#   No clear speech in 0:15 to 21:30
+#   No talking found in 0:15 to 21:30
 # The second line names the longest stretch without cues, and only appears when it
 # is at least 2 minutes and half the video. SRT/VTT only; prints nothing when the
 # length is unknown. Args: subtitle_file format video_file
@@ -521,7 +521,7 @@ _subtitle_coverage() {
             if (!n) exit
             gap(last, dur)
             printf "%d cue%s, %s to %s of %s\n", n, (n == 1 ? "" : "s"), clock(first), clock(last), clock(dur)
-            if (glen >= 120 && glen * 2 >= dur) printf "No clear speech in %s to %s\n", clock(gs), clock(ge)
+            if (glen >= 120 && glen * 2 >= dur) printf "No talking found in %s to %s\n", clock(gs), clock(ge)
         }
     ' "$file"
 }
@@ -810,8 +810,11 @@ _generate_single_subtitle() {
                        --max_line_width "${SUBTITLE_MAX_LINE_WIDTH:-42}"
                        --max_line_count "${SUBTITLE_MAX_LINE_COUNT:-2}")
     fi
-    [[ "$whisper_cmd" == "whisper-ctranslate2" && "${SUBTITLE_VAD_FILTER:-true}" == true ]] \
-        && quality_args+=(--vad_filter True)
+    if [[ "$whisper_cmd" == "whisper-ctranslate2" && "${SUBTITLE_VAD_FILTER:-true}" == true ]]; then
+        quality_args+=(--vad_filter True)
+        [[ "${SUBTITLE_SENSITIVE:-false}" == true ]] \
+            && quality_args+=(--vad_threshold "${SUBTITLE_SENSITIVE_THRESHOLD:-0.2}")
+    fi
     [[ "${SUBTITLE_TRANSLATE:-false}" == true ]] && quality_args+=(--task translate)
     if [[ "$whisper_cmd" == "whisper-ctranslate2" && "${SUBTITLE_BATCHED:-false}" == true ]]; then
         quality_args+=(--batched True --batch_size "${SUBTITLE_BATCH_SIZE:-8}")

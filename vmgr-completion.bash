@@ -33,6 +33,7 @@ _vmgr_completion() {
         --no-punctuation
         --backend
         --prompt
+        --sensitive
         --no-vad
         --batched
         --translate

@@ -26,11 +26,14 @@ test_end_operation_shows_subtitle_coverage() {
     COLUMNS=100
     reset_statistics
     CURRENT_OPERATION="Generate Subtitles"; START_TIME=$(date +%s)
-    SUBTITLE_CARD_COVERAGE=$'4 cues, 0:02 to 0:15 of 21:30\nNo clear speech in 0:15 to 21:30'
+    SUBTITLE_CARD_COVERAGE=$'4 cues, 0:02 to 0:15 of 21:30\nNo talking found in 0:15 to 21:30'
     local out; out="$(end_operation 2>&1 | _strip | tr -s ' ')"
     assert_contains "Subtitle lines 4" "$out" "coverage card: number of lines"
     assert_contains "Speech heard 0:02 to 0:15 of 21:30" "$out" "coverage card: range"
-    assert_contains "No clear speech 0:15 to 21:30" "$out" "coverage card: gap"
+    assert_contains "No talking found 0:15 to 21:30" "$out" "coverage card: gap"
+    assert_contains "try --sensitive" "$out" "coverage card: says what to do about it"
+    out="$(SUBTITLE_SENSITIVE=true; end_operation 2>&1 | _strip)"
+    assert_not_contains "try --sensitive" "$out" "coverage card: no advice when it is already on"
     reset_statistics
     out="$(end_operation 2>&1 | _strip)"
     [[ "$out" != *"Speech heard"* ]]; assert_equals "0" "$?" "coverage card: gone for the next operation"

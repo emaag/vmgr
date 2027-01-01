@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- Quiet videos: `--sensitive` also listens for soft speech. The finish screen says "No talking found" for a long stretch without any, and what to try.
 - `--prompt` works through the whole video with faster-whisper; it only reached the first half minute. Plain words with commas between them are enough.
 - Subtitles start when the line is spoken. Whisper often timed the first word of a line many seconds early, so the line was gone before it was heard. Lines that repeat in flashes are merged.
 - Windows paths such as `C:\Users\me\Videos` work again, with or without quotes. A Windows drive that WSL has not mounted is named, with the command to mount it, instead of looking like an empty folder.

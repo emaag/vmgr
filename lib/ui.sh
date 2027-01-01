@@ -1399,6 +1399,9 @@ _handle_subtitle_advanced() {
     ui_item 9 "Set Max Files" "now: $SUBTITLE_MAX_FILES"
     ui_item 10 "Configure Filters & Selection"
     echo ""
+    ui_section "Quiet Videos"
+    ui_item_toggle 11 "Listen for soft speech" "$SUBTITLE_SENSITIVE"
+    echo ""
     ui_ask adv_choice "Select option (or Enter to skip)"
 
     case "$adv_choice" in
@@ -1466,6 +1469,16 @@ _handle_subtitle_advanced() {
                 log_success "Max files set to: $max_files"
             else
                 log_error "Invalid number. Must be 1-10000"
+            fi
+            ;;
+        11)
+            if [[ "$SUBTITLE_SENSITIVE" == true ]]; then
+                SUBTITLE_SENSITIVE=false
+                log_success "Soft speech: off"
+            else
+                SUBTITLE_SENSITIVE=true
+                log_success "Soft speech: on"
+                log_info "Finds more lines in quiet videos, but adds some wrong ones in noisy scenes"
             fi
             ;;
         10)
