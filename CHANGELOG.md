@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- Renaming names written with underscores: `studio_some_long_title.mp4` became `[Studio_some_long_title].mp4`, with the whole name as the studio. Only the first word is the tag now, and renaming again repairs names made that way. `--tidy` also drops a leading video site.
+- Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back.
+- `--tidy` drops what releases add at the end of a name: `SD MP4 GROUP`, `720p-Group`, `[Group]`. Years, part numbers and tags such as `[BTS]` stay.
 - Quiet videos: `--sensitive` also listens for soft speech. The finish screen says "No talking found" for a long stretch without any, and what to try.
 - `--prompt` works through the whole video with faster-whisper; it only reached the first half minute. Plain words with commas between them are enough.
 - Subtitles start when the line is spoken. Whisper often timed the first word of a line many seconds early, so the line was gone before it was heard. Lines that repeat in flashes are merged.

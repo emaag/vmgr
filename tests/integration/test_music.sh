@@ -379,6 +379,16 @@ _rename_plan() { # DIR PLAN: rename old.mp4 to new.mp4
     printf '# source-root: %s\n# dest-root: %s\n# type: rename\n# cleanup-empty: no\nold.mp4\tnew.mp4\n' "$1" "$1" > "$2"
 }
 
+test_rename_plan_brings_subtitles_along() {
+    _auto_setup
+    mkdir -p "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4" "$TEST_TMPDIR/p/old.en.srt"
+    _rename_plan "$TEST_TMPDIR/p" "$TEST_TMPDIR/r.plan"
+    plan_apply "$TEST_TMPDIR/r.plan" >/dev/null 2>&1
+    assert_file_exists "$TEST_TMPDIR/p/new.mp4" "rename plan: video renamed"
+    assert_file_exists "$TEST_TMPDIR/p/new.en.srt" "rename plan: subtitles follow"
+    _teardown
+}
+
 test_auto_dry_run_keeps_a_pending_plan() {
     _auto_setup
     mkdir -p "$PLAN_DIR/pending" "$TEST_TMPDIR/p"; touch "$TEST_TMPDIR/p/old.mp4"

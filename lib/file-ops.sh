@@ -18,6 +18,29 @@
 # CORE RENAMING FUNCTIONS
 ################################################################################
 
+# Video sites that downloaders put in front of the real name
+_SOURCE_SITES=" xvideos xnxx pornhub xhamster redtube youporn spankbang eporner "
+
+# "studio_some_long_title" -> "studio some_long_title": a name written with
+# underscores instead of spaces, so only its first word becomes the tag. Also
+# undoes "[studio_some_long_title]". With tidy on, a leading video site goes too.
+# Names with spaces, or fewer than two underscores, are unchanged.
+_split_underscore_name() {
+    local name="$1" first
+    [[ "$name" =~ ^\[([[:alnum:]_]+)\]$ ]] && name="${BASH_REMATCH[1]}"
+    if [[ "$name" == *[[:space:]]* || ! "$name" =~ ^[[:alpha:]][[:alnum:]]*_+[[:alnum:]]+_+[[:alnum:]] ]]; then
+        echo "$1"
+        return
+    fi
+    first="${name%%_*}"
+    if [[ "${TIDY_NAMES:-false}" == true && "$_SOURCE_SITES" == *" ${first,,} "* ]]; then
+        name="${name#"$first"}"; name="${name#"${name%%[!_]*}"}"
+        first="${name%%_*}"
+    fi
+    name="${name#"$first"}"; name="${name#"${name%%[!_]*}"}"
+    echo "$first${name:+ $name}"
+}
+
 # Apply bracket notation to filename
 apply_bracket_notation() {
     local filename="$1"
@@ -37,6 +60,8 @@ apply_bracket_notation() {
     name="${name#"${name%%[![:space:]]*}"}"
     # ...and trailing whitespace would end up as a space before the extension
     name="${name%"${name##*[![:space:]]}"}"
+
+    name=$(_split_underscore_name "$name")
 
     # Match and extract first word and the rest (letters in any script count)
     if [[ "$name" =~ ^([[:alnum:]_]+)[.\ \-]?(.*)$ ]]; then
@@ -283,7 +308,29 @@ canonical_studio_tag() {
 }
 
 _DATE_ANY='[0-9]{2}\.[0-9]{2}\.[0-9]{2}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}\.[0-9]{2}\.[0-9]{4}'
-_TIDY_EXTRA_JUNK=" xxx prt rq xfans "
+_TIDY_EXTRA_JUNK=" xxx prt rq xfans 540p 360p 240p "
+# Words in square brackets at the end that say something about the video
+_TIDY_KEEP_TAGS=" bts uncut uncensored extended remastered bonus vr pov "
+
+# Drop what releases add at the end of a name: "SD", "MP4", "MP4 GROUP",
+# "720p-Group", "[Group]". Only the end is looked at, and a number or a word
+# from _TIDY_KEEP_TAGS in brackets stays, as does a year in parentheses.
+_trim_name_ending() {
+    local name="$1" last low before
+    while [[ "$name" == *" "* ]]; do
+        last="${name##* }"; low="${last,,}"; before="${name% *}"
+        if [[ "$low" =~ ^(sd|hq|mp4|mkv|wmv|avi)$ ]]; then :
+        elif [[ "$low" =~ ^([0-9]{3,4}p|[xh]26[45]|hevc|web-dl|webrip)-[a-z0-9]+$ ]]; then :
+        elif [[ "${before,,}" =~ \ (mp4|mkv|wmv|avi)$ && "$last" =~ ^[[:upper:][:digit:]]{3,}$ ]]; then :
+        elif [[ "$low" =~ ^\[([a-z0-9._-]*[a-z][a-z0-9._-]*)\]$ && ! "$low" =~ ^\[(part|vol|cd|disc|scene)[._-]?[0-9]+\]$ \
+                && "$_TIDY_KEEP_TAGS" != *" ${low:1:${#low}-2} "* ]]; then :
+        else
+            break
+        fi
+        name="$before"
+    done
+    echo "$name"
+}
 
 # Tidy what follows the studio tag:
 #  - canonical studio spelling (see load_studio_aliases)
@@ -317,15 +364,19 @@ tidy_filename() {
         rest=$(printf '%s' "$rest" | sed -E 's/([^0-9])[._-]/\1 /g; s/[._-]([^0-9])/ \1/g; s/([0-9])[._-]([0-9]{3,4}p)/\1 \2/g')
     fi
     rest="${rest//_/ }"
-    rest=$(printf '%s' "$rest" | sed -E "s/([^ ])\\(/\\1 (/g; s/([[:alpha:]])-'/\\1'/g")
+    rest=$(printf '%s' "$rest" | sed -E "s/([^ ])([[(])/\\1 \\2/g; s/([[:alpha:]])-'/\\1'/g")
 
-    for word in $rest; do
+    # read, not an unquoted $rest: "[tk]" would match a file named "t"
+    local -a words=()
+    read -ra words <<< "$rest"
+    for word in ${words[@]+"${words[@]}"}; do
         bare="${word#[[(]}"; bare="${bare%[])]}"; bare="${bare,,}"
         [[ "$_JUNK_WORDS$_TIDY_EXTRA_JUNK" == *" $bare "* ]] && continue
         [[ "$bare" =~ ^[0-9a-f]{8}$ && "$bare" =~ [0-9] && "$bare" =~ [a-f] ]] && continue
         [[ "$slug" == true && "$word" == "${word,,}" ]] && word="${word^}"
         out+="${out:+ }$word"
     done
+    out=$(_trim_name_ending "$out")
     # a repeated leading name around a number is dropped ("Ann 123 Ann" -> "Ann")
     # done in bash: macOS sed has no back-references in extended patterns
     rest="$out"
@@ -383,6 +434,58 @@ rename_transform_for_pattern() {
 # BULK RENAME OPERATIONS
 ################################################################################
 
+# Subtitle files directly in a folder, listed once so a rename of many videos
+# does not read the folder again for each one
+declare -ga _SUBTITLE_NAMES=()
+_load_subtitle_names() {
+    local f
+    _SUBTITLE_NAMES=()
+    while IFS= read -r -d '' f; do
+        _SUBTITLE_NAMES+=("${f##*/}")
+    done < <(find "$1" -maxdepth 1 -type f \( -iname "*.srt" -o -iname "*.vtt" -o -iname "*.ass" \
+        -o -iname "*.ssa" -o -iname "*.sub" -o -iname "*.idx" \) -print0 2>/dev/null)
+}
+
+# Give a renamed video's subtitles its new name: "old.srt", "old.en.srt" and
+# "old_EN.vtt" follow "old.mp4". Never overwrites. Run _load_subtitle_names first.
+# Args: $1 - folder, $2 - old video name, $3 - new video name, $4 - dry run
+# Adds to _SUBTITLES_RENAMED.
+_SUBTITLES_RENAMED=0
+_rename_subtitles_of() {
+    local dir="$1" old="${2%.*}" new="${3%.*}" dry_run="${4:-false}" name rest ext owner
+    local language='^(\.[[:alpha:]]{2,}(-[[:alnum:]]{2,4})?|[_-][[:alpha:]]{2})*\.[[:alnum:]]+$'
+    [[ "$old" != "$new" ]] || return 0
+    for name in ${_SUBTITLE_NAMES[@]+"${_SUBTITLE_NAMES[@]}"}; do
+        [[ "$name" == "$old"* ]] || continue
+        rest="${name#"$old"}"
+        [[ "$rest" =~ $language && -f "$dir/$name" ]] || continue
+        # "Show.extra.en.srt" belongs to "Show.extra.mp4" when there is one
+        owner="${name%.*}"
+        while (( ${#owner} > ${#old} )); do
+            for ext in mp4 mkv avi mov wmv flv webm m4v mpg mpeg 3gp; do
+                [[ -e "$dir/$owner.$ext" ]] && continue 3
+            done
+            owner="${owner%[._-]*}"
+        done
+        if [[ -e "$dir/$new$rest" && ! "$dir/$new$rest" -ef "$dir/$name" ]]; then
+            log_warning "Subtitles not renamed, the name is taken: $new$rest"
+            continue
+        fi
+        if [[ "$dry_run" == true ]]; then
+            log_message "DRYRUN" "Would rename: $name -> $new$rest"
+        elif move_exact "$dir/$name" "$dir/$new$rest" 2>/dev/null; then
+            undo_record "$dir/$name" "$dir/$new$rest"
+            log_message "RENAME" "Success: $name -> $new$rest"
+        else
+            log_error "Failed to rename: $name"
+            continue
+        fi
+        echo "    + $new$rest"
+        _SUBTITLES_RENAMED=$((_SUBTITLES_RENAMED + 1))
+    done
+    return 0
+}
+
 # Shared engine: apply transform_fn to every video file in directory
 _apply_transform_to_directory() {
     local directory="$1"
@@ -408,6 +511,8 @@ _apply_transform_to_directory() {
     fi
 
     echo ""
+    _load_subtitle_names "$directory"
+    _SUBTITLES_RENAMED=0
 
     while IFS= read -r -d '' file; do
         [[ "${file##*/}" == .* ]] && continue
@@ -450,6 +555,7 @@ _apply_transform_to_directory() {
                 fi
                 ((STATS[files_previewed]++))
                 log_message "DRYRUN" "Would rename: $filename -> $new_filename"
+                _rename_subtitles_of "$directory" "$filename" "$new_filename" true
             else
                 if [[ -e "$new_path" && "$new_path" -ef "$file" ]]; then
                     # case-only rename on a case-insensitive filesystem: go via a temp name
@@ -467,6 +573,7 @@ _apply_transform_to_directory() {
                     fi
                     undo_record "$file" "$new_path"
                     log_message "RENAME" "Success: $filename -> $new_filename"
+                    _rename_subtitles_of "$directory" "$filename" "$new_filename"
                     ((renamed_count++))
                     ((STATS[files_renamed]++))
                 else
@@ -485,6 +592,7 @@ _apply_transform_to_directory() {
         log_info "Dry run complete - no files were actually renamed"
     else
         log_success "Renamed $renamed_count out of $file_count video files"
+        if (( _SUBTITLES_RENAMED > 0 )); then log_info "Subtitle files renamed with them: $_SUBTITLES_RENAMED"; fi
     fi
 }
 

@@ -26,6 +26,49 @@ test_rename_applies_bracket_notation() {
     _teardown
 }
 
+test_rename_brings_subtitles_along() {
+    _setup
+    local d="$TEST_TMPDIR" out UNDO_LOG_DIR="$TEST_TMPDIR/undo" UNDO_CURRENT_LOG="" ENABLE_UNDO=true
+    mkdir "$UNDO_LOG_DIR"
+    touch "$d/studio one.mp4" "$d/studio one.srt" "$d/studio one.en.srt" "$d/studio one_EN.vtt" \
+          "$d/studio one.extra.mp4" "$d/studio one.extra.srt" "$d/studio one.extra.en.srt" "$d/studio one more.srt" "$d/studio one.txt"
+    out=$(rename_files_in_directory "$d" true 2>&1)
+    assert_contains "+ [Studio] one.srt" "$out" "subtitles: preview lists them"
+    assert_file_exists "$d/studio one.srt" "subtitles: preview renames nothing"
+    rename_files_in_directory "$d" false >/dev/null 2>&1
+    assert_file_exists "$d/[Studio] one.srt" "subtitles: same name follows"
+    assert_file_exists "$d/[Studio] one.en.srt" "subtitles: language tag kept"
+    assert_file_exists "$d/[Studio] one_EN.vtt" "subtitles: _EN kept"
+    assert_file_exists "$d/[Studio] one.extra.srt" "subtitles: another video's stay with it"
+    assert_file_exists "$d/[Studio] one.extra.en.srt" "subtitles: also with a language tag"
+    assert_file_exists "$d/studio one more.srt" "subtitles: a longer name is left alone"
+    assert_file_exists "$d/studio one.txt" "subtitles: other files are left alone"
+    out=$(cat "$UNDO_LOG_DIR"/*.log 2>/dev/null)
+    assert_contains "[Studio] one_EN.vtt" "$out" "subtitles: recorded for undo"
+    _teardown
+}
+
+test_rename_subtitles_stay_with_the_longer_name() {
+    _setup
+    local d="$TEST_TMPDIR" _SUBTITLE_NAMES=("a.extra.en.srt" "a.srt")
+    touch "$d/b.mp4" "$d/a.extra.mp4" "$d/a.extra.en.srt" "$d/a.srt"
+    _rename_subtitles_of "$d" "a.mp4" "b.mp4" >/dev/null 2>&1
+    assert_file_exists "$d/a.extra.en.srt" "subtitles: left for the video with the longer name"
+    assert_file_exists "$d/b.srt" "subtitles: the short name's own follow"
+    _teardown
+}
+
+test_rename_never_overwrites_subtitles() {
+    _setup
+    touch "$TEST_TMPDIR/studio one.mp4"
+    echo mine > "$TEST_TMPDIR/[Studio] one.srt"
+    echo other > "$TEST_TMPDIR/studio one.srt"
+    rename_files_in_directory "$TEST_TMPDIR" false >/dev/null 2>&1
+    assert_equals "mine" "$(cat "$TEST_TMPDIR/[Studio] one.srt")" "subtitles: existing file not overwritten"
+    assert_file_exists "$TEST_TMPDIR/studio one.srt" "subtitles: the other one stays put"
+    _teardown
+}
+
 test_rename_removes_dashes_in_full_cleanup() {
     _setup
     touch "$TEST_TMPDIR/studio - filename.mp4"
