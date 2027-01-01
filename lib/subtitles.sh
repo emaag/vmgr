@@ -279,7 +279,7 @@ _subtitle_coverage() {
         END {
             if (!n) exit
             gap(last, dur)
-            printf "%d cue%s, %s to %s of %s\n", n, n == 1 ? "" : "s", clock(first), clock(last), clock(dur)
+            printf "%d cue%s, %s to %s of %s\n", n, (n == 1 ? "" : "s"), clock(first), clock(last), clock(dur)
             if (glen >= 120 && glen * 2 >= dur) printf "No clear speech in %s to %s\n", clock(gs), clock(ge)
         }
     ' "$file"
