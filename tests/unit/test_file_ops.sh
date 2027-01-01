@@ -46,6 +46,39 @@ test_bracket_dot_separator() {
     assert_contains "[Studio]" "$result" "bracket: dot separator handled"
 }
 
+test_bracket_underscore_separated_name() {
+    local TIDY_NAMES=false
+    assert_equals "[Studio] some_long_title.mp4" "$(cleanup_filename "studio_some_long_title.mp4")" "bracket: only the first underscore word is the tag"
+    assert_equals "[Studio] some_long_title.mp4" "$(cleanup_filename "[Studio_some_long_title].mp4")" "bracket: a fully bracketed name is repaired"
+    assert_equals "[Xvideos] studio_some_title.mp4" "$(cleanup_filename "xvideos_studio_some_title.mp4")" "bracket: site kept without tidy"
+    assert_equals "[My_studio].mp4" "$(cleanup_filename "my_studio.mp4")" "bracket: one underscore stays"
+    assert_equals "[3_2].mp4" "$(cleanup_filename "[3_2].mp4")" "bracket: numbers stay"
+    assert_equals "[200810_1932_240P].mp4" "$(cleanup_filename "200810_1932_240P.mp4")" "bracket: a name starting with a number stays"
+    assert_equals "[My_big_studio] rest.mp4" "$(cleanup_filename "[My_big_studio] rest.mp4")" "bracket: a tag with a title after it stays"
+}
+
+test_tidy_underscore_separated_name() {
+    local TIDY_NAMES=true RENAME_PATTERN=bracket NORMALIZE_DATES=false n
+    local STUDIO_ALIASES_FILE=/nonexistent
+    for n in "Xvideos_bangbus_jane_doe_is_here_SD.mp4" "[Xvideos_bangbus_jane_doe_is_here_SD].mp4"; do
+        assert_equals "[BangBus] Jane Doe Is Here.mp4" "$(rename_preview_name "$n")" "tidy: $n"
+    done
+    assert_equals "[BangBus] Jane Doe Is Here.mp4" "$(rename_preview_name "[BangBus] Jane Doe Is Here.mp4")" "tidy: second run changes nothing"
+}
+
+test_tidy_name_ending() {
+    local STUDIO_ALIASES_FILE=/nonexistent
+    assert_equals "[X] Jane Doe.mp4" "$(tidy_filename "[X] Jane Doe SD MP4 GROUPNAME.mp4")" "ending: quality, format and group"
+    assert_equals "[X] Overload 2024.mp4" "$(tidy_filename "[X] Overload 2024 720p-XGroup.mp4")" "ending: quality with a group"
+    assert_equals "[X] Interview (2021).mp4" "$(tidy_filename "[X] Interview (2021) [GroupXX].mp4")" "ending: group in brackets, year kept"
+    assert_equals "[X] A Title (2026).mp4" "$(tidy_filename "[X] A Title (2026)[720p][group].mp4")" "ending: two tags with no spaces"
+    assert_equals "[X] 2017-09-02 Jane Doe Solo.mp4" "$(tidy_filename "[X] 2017-09-02 jane.doe.solo[tk].mp4")" "ending: tag on a dotted name"
+    assert_equals "[X] Title [Part2].mp4" "$(tidy_filename "[X] Title [Part2].mp4")" "ending: part kept"
+    assert_equals "[X] Title [BTS].mp4" "$(tidy_filename "[X] Title [BTS].mp4")" "ending: BTS kept"
+    assert_equals "[X] Title [2].mp4" "$(tidy_filename "[X] Title [2].mp4")" "ending: number kept"
+    assert_equals "[X] My BIG DAY.mp4" "$(tidy_filename "[X] My BIG DAY.mp4")" "ending: capitals in a title kept"
+}
+
 test_bracket_underscore_in_name() {
     local result
     result=$(apply_bracket_notation "my_studio rest.mp4")

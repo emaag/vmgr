@@ -18,6 +18,29 @@
 # CORE RENAMING FUNCTIONS
 ################################################################################
 
+# Video sites that downloaders put in front of the real name
+_SOURCE_SITES=" xvideos xnxx pornhub xhamster redtube youporn spankbang eporner "
+
+# "studio_some_long_title" -> "studio some_long_title": a name written with
+# underscores instead of spaces, so only its first word becomes the tag. Also
+# undoes "[studio_some_long_title]". With tidy on, a leading video site goes too.
+# Names with spaces, or fewer than two underscores, are unchanged.
+_split_underscore_name() {
+    local name="$1" first
+    [[ "$name" =~ ^\[([[:alnum:]_]+)\]$ ]] && name="${BASH_REMATCH[1]}"
+    if [[ "$name" == *[[:space:]]* || ! "$name" =~ ^[[:alpha:]][[:alnum:]]*_+[[:alnum:]]+_+[[:alnum:]] ]]; then
+        echo "$1"
+        return
+    fi
+    first="${name%%_*}"
+    if [[ "${TIDY_NAMES:-false}" == true && "$_SOURCE_SITES" == *" ${first,,} "* ]]; then
+        name="${name#"$first"}"; name="${name#"${name%%[!_]*}"}"
+        first="${name%%_*}"
+    fi
+    name="${name#"$first"}"; name="${name#"${name%%[!_]*}"}"
+    echo "$first${name:+ $name}"
+}
+
 # Apply bracket notation to filename
 apply_bracket_notation() {
     local filename="$1"
@@ -37,6 +60,8 @@ apply_bracket_notation() {
     name="${name#"${name%%[![:space:]]*}"}"
     # ...and trailing whitespace would end up as a space before the extension
     name="${name%"${name##*[![:space:]]}"}"
+
+    name=$(_split_underscore_name "$name")
 
     # Match and extract first word and the rest (letters in any script count)
     if [[ "$name" =~ ^([[:alnum:]_]+)[.\ \-]?(.*)$ ]]; then
@@ -283,7 +308,29 @@ canonical_studio_tag() {
 }
 
 _DATE_ANY='[0-9]{2}\.[0-9]{2}\.[0-9]{2}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}\.[0-9]{2}\.[0-9]{4}'
-_TIDY_EXTRA_JUNK=" xxx prt rq xfans "
+_TIDY_EXTRA_JUNK=" xxx prt rq xfans 540p 360p 240p "
+# Words in square brackets at the end that say something about the video
+_TIDY_KEEP_TAGS=" bts uncut uncensored extended remastered bonus vr pov "
+
+# Drop what releases add at the end of a name: "SD", "MP4", "MP4 GROUP",
+# "720p-Group", "[Group]". Only the end is looked at, and a number or a word
+# from _TIDY_KEEP_TAGS in brackets stays, as does a year in parentheses.
+_trim_name_ending() {
+    local name="$1" last low before
+    while [[ "$name" == *" "* ]]; do
+        last="${name##* }"; low="${last,,}"; before="${name% *}"
+        if [[ "$low" =~ ^(sd|hq|mp4|mkv|wmv|avi)$ ]]; then :
+        elif [[ "$low" =~ ^([0-9]{3,4}p|[xh]26[45]|hevc|web-dl|webrip)-[a-z0-9]+$ ]]; then :
+        elif [[ "${before,,}" =~ \ (mp4|mkv|wmv|avi)$ && "$last" =~ ^[[:upper:][:digit:]]{3,}$ ]]; then :
+        elif [[ "$low" =~ ^\[([a-z0-9._-]*[a-z][a-z0-9._-]*)\]$ && ! "$low" =~ ^\[(part|vol|cd|disc|scene)[._-]?[0-9]+\]$ \
+                && "$_TIDY_KEEP_TAGS" != *" ${low:1:${#low}-2} "* ]]; then :
+        else
+            break
+        fi
+        name="$before"
+    done
+    echo "$name"
+}
 
 # Tidy what follows the studio tag:
 #  - canonical studio spelling (see load_studio_aliases)
@@ -317,15 +364,19 @@ tidy_filename() {
         rest=$(printf '%s' "$rest" | sed -E 's/([^0-9])[._-]/\1 /g; s/[._-]([^0-9])/ \1/g; s/([0-9])[._-]([0-9]{3,4}p)/\1 \2/g')
     fi
     rest="${rest//_/ }"
-    rest=$(printf '%s' "$rest" | sed -E "s/([^ ])\\(/\\1 (/g; s/([[:alpha:]])-'/\\1'/g")
+    rest=$(printf '%s' "$rest" | sed -E "s/([^ ])([[(])/\\1 \\2/g; s/([[:alpha:]])-'/\\1'/g")
 
-    for word in $rest; do
+    # read, not an unquoted $rest: "[tk]" would match a file named "t"
+    local -a words=()
+    read -ra words <<< "$rest"
+    for word in ${words[@]+"${words[@]}"}; do
         bare="${word#[[(]}"; bare="${bare%[])]}"; bare="${bare,,}"
         [[ "$_JUNK_WORDS$_TIDY_EXTRA_JUNK" == *" $bare "* ]] && continue
         [[ "$bare" =~ ^[0-9a-f]{8}$ && "$bare" =~ [0-9] && "$bare" =~ [a-f] ]] && continue
         [[ "$slug" == true && "$word" == "${word,,}" ]] && word="${word^}"
         out+="${out:+ }$word"
     done
+    out=$(_trim_name_ending "$out")
     # a repeated leading name around a number is dropped ("Ann 123 Ann" -> "Ann")
     # done in bash: macOS sed has no back-references in extended patterns
     rest="$out"

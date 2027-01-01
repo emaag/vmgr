@@ -153,6 +153,8 @@ ${COLOR_BOLD}RENAME OPTIONS:${COLOR_RESET}
     --tidy                  Also tidy names after the studio tag: one spelling per
                             studio, dotted names to words, drop 1080p/x265/XXX/rq
                             and hash ids, drop stray dashes, collapse "Name 4023 Name"
+                            drop a site name in front ("xvideos_studio_title")
+                            and release tags at the end ("720p-Group", "[Group]")
     --studios <file>        Studio spellings for --tidy: lines of alias=Canonical
                             (default ~/.config/vmgr/studios.conf, plus built-ins)
     --date-first            Also move the date to just after the [Studio] tag:
