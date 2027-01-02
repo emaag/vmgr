@@ -131,3 +131,26 @@ test_gallery_windows_addresses() {
     assert_equals '\\srv\share\x' "$(_gallery_windows_path /mnt/l/x)" "address: the network address when Windows has no such drive"
     unset -f wslpath cmd.exe
 }
+
+test_poster_wall_of_loose_videos() {
+    _setup
+    if ! command -v jq >/dev/null 2>&1; then assert_equals 1 1 "gallery: skipped (no jq)"; _teardown; return; fi
+    local d="$TEST_TMPDIR/loose" data
+    mkdir -p "$d/A Movie (2001)"
+    echo 1 > "$d/A Movie (2001)/m.mp4"; echo 1 > "$d/A Movie (2001)/m2.mp4"
+    echo 1 > "$d/[Big Studio] 2026-01-02 Jane & Co #1.mp4"; echo 1 > "$d/plain name.mkv"; echo 1 > "$d/[Only].mp4"; echo PIC > "$d/plain name.jpg"
+    # stands for the still: writes its last argument
+    ffmpeg() { printf STILL > "${!#}"; }
+    library_gallery "$d" >/dev/null 2>&1; data="$(_data)"
+    unset -f ffmpeg
+    _has() { assert_equals "$2" "$(jq -r "$1" <<< "$data" | tr -d '\r')" "loose videos: $3"; }
+    _has '.kind + " " + (.movies | length | tostring)' 'videos 4' "a card each, and one for the folder"
+    _has '[.movies[] | select(.studio == "Big Studio") | .title, .year] | join("|")' 'Jane & Co #1|2026' "studio, date and title from the name"
+    _has '[.movies[] | select(.studio == "Big Studio") | .url][0]' './%5BBig%20Studio%5D%202026-01-02%20Jane%20%26%20Co%20%231.mp4' "the link plays that video"
+    _has '[.movies[] | select(.studio == "Big Studio") | .folderUrl][0]' '.' "and its folder is this one"
+    _has '[.movies[] | select(.studio == "Big Studio") | .front][0]' "data:image/jpeg;base64,$(printf STILL | base64)" "a still when there is no picture"
+    _has '[.movies[] | select(.title == "plain name") | .front][0]' './plain%20name.jpg' "or the picture with the same name"
+    _has '[.movies[].title] | sort | join("|")' 'A Movie|Jane & Co #1|[Only]|plain name' "a name that is only a tag stays"
+    assert_equals "5" "$(find "$d" -type f ! -name "Poster wall.html" ! -name "*.jpg" | wc -l | tr -d ' ')" "loose videos: no stills are left in the folder"
+    _teardown
+}

@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- The poster wall works for any folder with videos: loose ones get a card each, with the picture of the same name or a still from the video, and the studio, date and title from the name.
 - **Sort New Videos** (File Operations, 9; or `vmgr sort <folder>`): moves new videos into the folders you have, by star first and then by studio. It lists them and asks first, matches whole names only, never overwrites, and Undo puts everything back. More than 5 videos of one star or studio without a folder get one among the new videos, and a video that is there already goes to `dupes`.
 - **Rounded corners** (Settings, Colour theme, R): highlights and keys get round ends. Off by default, because the font needs the shapes; Nerd Fonts and Windows Terminal have them.
 - **Fix Sideways Photos** (File Operations, Image Operations, 6; or `vmgr photos <folder>`): finds JPG photos whose camera note says they are sideways and turns the picture itself, without loss of quality when `jpegtran` is installed. Undo puts the originals back.

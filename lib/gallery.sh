@@ -88,6 +88,40 @@ _gallery_size() {
     { stat -L -c %s "$@" 2>/dev/null || stat -L -f %z "$@" 2>/dev/null; } | awk '{ t += $1 } END { printf "%.0f\n", t }'
 }
 
+# A small still of video $1 to $2 as a data: address, kept in $3. Empty when there is none.
+_gallery_still() {
+    local file="$1" small key at
+    : > "$2"
+    command -v ffmpeg >/dev/null 2>&1 && ! is_online_only "$file" || return 0
+    key="$( { printf 'still|%s|' "$file"; stat -L -c '%s|%Y' "$file" 2>/dev/null || stat -L -f '%z|%m' "$file"; } | _dup_hash_stdin)"
+    small="$3/$key.jpg"
+    # a minute in is past the titles; short videos have no such moment
+    for at in 60 8 0; do
+        [[ -s "$small" ]] && break
+        ffmpeg -v error -y -ss "$at" -i "$file" -frames:v 1 -vf "scale=min(420\\,iw):-2" -q:v 6 -update 1 "$small" </dev/null 2>/dev/null
+    done
+    [[ -s "$small" ]] || return 0
+    { printf 'data:image/jpeg;base64,'; base64 < "$small" | tr -d '\r\n'; } > "$2"
+}
+
+# Collect one loose video into a line for _gallery_json, like _gallery_movie does for a
+# folder. Its picture is one with the same name beside it, or else a still.
+_gallery_loose() {
+    local file="$1" work="$2" cache="$3" name stem line pic="" nfo="" i
+    name="${file##*/}"; stem="${file%.*}"
+    mkdir -p "$work"; : > "$work/front"
+    for i in "$stem.jpg" "$stem-poster.jpg" "$stem.png"; do [[ -s "$i" ]] && { pic="$i"; break; }; done
+    if [[ -z "$pic" ]]; then _gallery_still "$file" "$work/front" "$cache"
+    elif [[ "$GALLERY_LINKED" == true ]]; then printf '%s' ".${pic#"$MOVIE_ROOT"}" > "$work/front"
+    else _gallery_picture "$pic" "$work/front" "$cache"; fi
+    [[ -s "$stem.nfo" ]] && nfo="$stem.nfo"
+    printf -v line '%s\x1f' "${name%.*}" "$name" "" "$name" 1 "$(_gallery_size "$file")" "$(_browser_mtime "$file")" loose
+    printf '%s' "${line//[$'\n\r']/ }"
+    [[ -n "$nfo" ]] && head -c 1048576 "$nfo" 2>/dev/null | base64 | tr -d '\r\n'
+    printf '\x1f'; cat "$work/front"
+    printf '\x1f\n'
+}
+
 # Collect one movie folder into a line for _gallery_json: fields separated by \x1f.
 # $2 = work folder, $3 = picture cache
 _gallery_movie() {
@@ -105,7 +139,7 @@ _gallery_movie() {
         _gallery_picture "$G_BACK" "$work/back" "$cache"
     fi
     printf -v line '%s\x1f' "${dir##*/}" "$rel" "$inside" "${G_VIDEOS[0]##*/}" "${#G_VIDEOS[@]}" \
-        "$(_gallery_size "${G_VIDEOS[@]}")" "$(_browser_mtime "$dir")"
+        "$(_gallery_size "${G_VIDEOS[@]}")" "$(_browser_mtime "$dir")" folder
     printf '%s' "${line//[$'\n\r']/ }"
     [[ -n "$G_NFO" ]] && head -c 1048576 "$G_NFO" 2>/dev/null | base64 | tr -d '\r\n'
     printf '\x1f'; cat "$work/front"
@@ -121,14 +155,16 @@ _gallery_json() {
         def all($s; $t): [$s | match("<\($t)( [^>]*)?>(.*?)</\($t)>"; "gp") | .captures[1].string | text | select(. != "")];
         def link: split("/") | map(@uri) | join("/") | sub("^file%3A"; "file:") | sub("^file:///(?<d>[A-Za-z])%3A"; "file:///\(.d):");
         def picture: if . == "" or startswith("data:") then . else link end;
-        split("\u001f") as [$name, $rel, $inside, $video, $count, $size, $added, $raw, $front, $back]
+        split("\u001f") as [$name, $rel, $inside, $video, $count, $size, $added, $kind, $raw, $front, $back]
         | (try ($raw | @base64d) catch "") as $nfo
         | ($nfo | if test("<movie[ >]") then . else "" end) as $nfo
         | ($base + $inside) as $folder
         | ($nfo | gsub("<actor>.*?</actor>"; ""; "p")) as $own
-        | {title: (all($own; "title")[0] // ($name | gsub("\\s*\\((19|20)[0-9]{2}\\)\\s*$"; ""))),
-           year: (all($own; "year")[0] // (([$name | match("\\(((19|20)[0-9]{2})\\)") | .captures[0].string])[0]) // ""),
-           studio: (all($own; "studio")[0] // ""), plot: (all($own; "plot")[0] // ""),
+        # "[Studio] 2026-01-02 Title" of a loose video
+        | (if $kind == "loose" then ([$name | capture("^\\[(?<studio>[^\\]]+)\\]\\s*(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})?\\s*(?<title>.*)$")][0]) else null end) as $tag
+        | {title: (all($own; "title")[0] // (if ($tag.title // "") != "" then $tag.title else null end) // ($name | gsub("\\s*\\((19|20)[0-9]{2}\\)\\s*$"; ""))),
+           year: (all($own; "year")[0] // (([$name | match("\\(((19|20)[0-9]{2})\\)") | .captures[0].string])[0]) // ($tag.date // "")[0:4]),
+           studio: (all($own; "studio")[0] // $tag.studio // ""), plot: (all($own; "plot")[0] // ""),
            minutes: ((all($own; "runtime")[0] // "0") | [match("[0-9]+").string][0] // "0" | tonumber),
            cast: [all($nfo; "actor")[] | capture("<name>(?<n>.*?)</name>"; "p").n | text], tags: all($own; "genre"), directors: all($own; "director"),
            folder: $rel, url: ($folder + "/" + $video | link), folderUrl: ($folder | link),
@@ -157,12 +193,19 @@ library_gallery() {
     command -v jq >/dev/null 2>&1 || { log_error "This needs jq (sudo apt install jq)"; return 1; }
     GALLERY_FILE=""
     _movie_find_dirs "$MOVIE_ROOT"
+    # Loose videos, right in this folder, get a card each; folders below it one per folder
+    local -a loose=() dirs=()
+    local file kind=movies
+    for file in "$MOVIE_ROOT"/*; do [[ -f "$file" ]] && is_video_file "$file" && loose+=("$file"); done
+    for file in ${MOVIE_DIRS[@]+"${MOVIE_DIRS[@]}"}; do [[ "$file" == "$MOVIE_ROOT" ]] || dirs+=("$file"); done
+    MOVIE_DIRS=(${dirs[@]+"${dirs[@]}"} ${loose[@]+"${loose[@]}"})
+    (( ${#loose[@]} > ${#dirs[@]} )) && kind=videos
     total=${#MOVIE_DIRS[@]}
-    if (( total == 0 )); then log_info "No folders with a video found in: $MOVIE_ROOT"; return 0; fi
+    if (( total == 0 )); then log_info "No videos found in: $MOVIE_ROOT"; return 0; fi
     out="${LOG_DIR:-$HOME/.video-manager-logs}/gallery"; cache="$out/pictures"
     mkdir -p "$cache" 2>/dev/null || { log_error "Cannot create $out"; return 1; }
     work="$(mktemp -d)" || return 1
-    log_info "Building the poster wall: $(plural "$total" movie) in $MOVIE_ROOT"
+    log_info "Building the poster wall: $(plural "$total" "${kind%s}") in $MOVIE_ROOT"
     local base n k
     if _gallery_can_save_in "$MOVIE_ROOT"; then
         # links from the page's own folder work on any computer, whatever its drive letter
@@ -175,7 +218,9 @@ library_gallery() {
     while (( i < total )); do
         ui_progress "$i" "$total" "Hanging posters" "${MOVIE_DIRS[$i]##*/}"
         for (( k = 0; k < 4 && i + k < total; k++ )); do
-            _gallery_movie "${MOVIE_DIRS[$(( i + k ))]}" "$work/$k" "$cache" > "$work/$k.line" 2>/dev/null &
+            file="${MOVIE_DIRS[$(( i + k ))]}"
+            if [[ -d "$file" ]]; then _gallery_movie "$file" "$work/$k" "$cache" > "$work/$k.line" 2>/dev/null &
+            else _gallery_loose "$file" "$work/$k" "$cache" > "$work/$k.line" 2>/dev/null & fi
         done
         wait
         for (( n = 0; n < k; n++ )); do cat "$work/$n.line"; done >> "$work/lines"
@@ -191,7 +236,7 @@ library_gallery() {
         _gallery_page_top | sed "s/@ACCENT@/$(_gallery_accent)/"
         # "<" is escaped, so nothing in a title or plot can end the script block
         {
-            printf '{"root":%s,"movies":[' "$(jq -n --arg root "$MOVIE_ROOT" '$root')"
+            printf '{"root":%s,"kind":"%s","movies":[' "$(jq -n --arg root "$MOVIE_ROOT" '$root')" "$kind"
             paste -sd, "$work/movies"
             printf ']}\n'
         } | tr -d '\r' | sed 's/</\\u003c/g'
@@ -247,6 +292,8 @@ h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); line-height: 1.1; letter-spac
 .movie { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .poster { display: grid; place-items: center; aspect-ratio: 7 / 10; border-radius: 6px; overflow: hidden; background: var(--raised); box-shadow: 0 10px 24px rgb(0 0 0 / .45); transition: transform .18s ease, box-shadow .18s ease; }
 .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wide #wall { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+.wide #wall .poster { aspect-ratio: 16 / 9; }
 .poster span { padding: 14px; font-size: 19px; line-height: 1.2; font-weight: 700; text-align: center; color: var(--accent); overflow-wrap: anywhere; }
 .movie:hover .poster, .movie:focus-visible .poster { transform: translateY(-5px); box-shadow: 0 0 0 2px var(--accent), 0 18px 34px rgb(0 0 0 / .6); }
 .movie strong { display: block; margin-top: 10px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
@@ -313,6 +360,8 @@ _gallery_page_bottom() {
   const time = m => m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : '') : m + ' min';
   const sum = (list, key) => list.reduce((t, m) => t + m[key], 0);
   const base = data.root.split('/').filter(Boolean).pop() || 'Library';
+  const kind = data.kind || 'movies';     // or videos: mostly loose files, with stills
+  document.body.classList.toggle('wide', kind === 'videos');
   document.title = base + ' · Poster wall';
   $('name').textContent = base[0].toUpperCase() + base.slice(1);
 
@@ -345,7 +394,7 @@ _gallery_page_bottom() {
     }));
     $('none').hidden = shown.length > 0;
     const minutes = sum(shown, 'minutes');
-    $('facts').textContent = [shown.length === all.length ? all.length + (all.length === 1 ? ' movie' : ' movies') : shown.length + ' of ' + all.length + ' movies',
+    $('facts').textContent = [shown.length === all.length ? all.length + (all.length === 1 ? ' ' + kind.slice(0, -1) : ' ' + kind) : shown.length + ' of ' + all.length + ' ' + kind,
       size(sum(shown, 'size')), minutes ? time(minutes) + ' to watch' : ''].filter(Boolean).join(' · ');
   };
   const names = (label, list, id) => list.length ? [make('p', { className: 'soft', style: 'margin-bottom:6px', textContent: label }), make('div', { className: 'names' }, ...list.map(v => {

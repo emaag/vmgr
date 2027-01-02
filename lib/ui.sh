@@ -1157,7 +1157,7 @@ show_movies_menu() {
     ui_item 3 "Rename movie folders" "Preview first"
     ui_item 4 "Library health" "Broken, missing, copies"
     ui_item F "Fix what it found" "Play, replace or trash"
-    ui_item W "Poster wall" "Every cover on one web page"
+    ui_item W "Poster wall" "A web page of any folder"
     echo ""
     ui_section "Settings"
     local _lib; _lib="$(ui_pref library)"

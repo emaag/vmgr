@@ -449,7 +449,8 @@ shows the possible movies when it is unclear.
 
 The poster wall is saved in the library folder itself, as `Poster wall.html`. It points at the covers and videos there, so it
 is small and also works from another computer that can open the folder. If that folder cannot be written to, the page goes in
-`~/.video-manager-logs/gallery` with small copies of the covers inside it. **Blur covers** hides the pictures. Build it again after adding movies.
+`~/.video-manager-logs/gallery` with small copies of the covers inside it. **Blur covers** hides the pictures. Build it again after adding movies. Any folder will do: loose videos in it get a card each, with the
+picture of the same name or else a still from the video (this needs `ffmpeg`).
 
 Choose **My library folder** (`M`) in the Movie Library to see its movies, size, covers and details on the main menu.
 
