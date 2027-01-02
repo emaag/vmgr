@@ -18,7 +18,7 @@
 
 # ── Preferences ──────────────────────────────────────────────────────────────
 # How vmgr looks is remembered on its own, apart from the settings profiles:
-# theme, covers (on/off) and library (the folder the home screen describes).
+# theme, covers (on/off), rounded (on/off) and library (the folder the home screen describes).
 UI_PREFS_FILE="${UI_PREFS_FILE:-$HOME/.config/vmgr/look}"
 
 # ui_pref KEY: print a saved preference
@@ -178,6 +178,25 @@ else
     UI_BAR_FULL="█"; UI_BAR_EMPTY="░"; UI_ARROW="→"; UI_PLAY="▶"; UI_WARN_MARK="⚠"
 fi
 
+# Round ends for highlights. Off unless chosen: the two half circles are not in every
+# font (Nerd Fonts have them, and Windows Terminal draws them itself).
+UI_CAP_L=$'\xee\x82\xb6'; UI_CAP_R=$'\xee\x82\xb4'
+UI_ROUNDED=false
+(( ! _VM_ASCII )) && [[ "$(ui_pref rounded)" == on ]] && UI_ROUNDED=true
+
+# _ui_pill TEXT CHIP VAR: TEXT on the background of CHIP (one of the UI_CHIP colors).
+# With rounded corners on, the space at each end of TEXT becomes a round end, so the
+# width stays the same. Without 256 colors, or without those spaces, it stays square.
+_ui_pill() {
+    local cap
+    if [[ "$UI_ROUNDED" == true && "$1" == " "?*" " && "$2" =~ 48\;5\;([0-9]+)m ]]; then
+        cap=$'\033[0;38;5;'"${BASH_REMATCH[1]}m"
+        printf -v "$3" '%s' "$cap$UI_CAP_L$2${1:1:${#1}-2}$cap$UI_CAP_R$COLOR_RESET"
+    else
+        printf -v "$3" '%s' "$2$1$COLOR_RESET"
+    fi
+}
+
 UI_MAX_WIDTH=96
 UI_PROGRESS_ACTIVE=0
 UI_LABEL_WIDTH=26
@@ -277,7 +296,8 @@ ui_item() {
     esac
     [[ -n "${UI_BUFFERED:-}" ]] && printf '\x1e%s\x1f' "$key"     # see ui_draw
     if [[ -n "$chip" ]]; then
-        printf '  %s %s %s  ' "$chip" "$key" "$COLOR_RESET"
+        _ui_pill " $key " "$chip" chip
+        printf '  %s  ' "$chip"
     else
         printf '  [%s]  ' "$key"
     fi
@@ -427,7 +447,8 @@ ui_operation_start() {
     _ui_repeat "$UI_H" $(( UI_W - 2 )) rule
     if [[ "${DRY_RUN:-false}" == true ]]; then
         if [[ -n "$UI_CHIP_TOGGLE" ]]; then
-            badge="  ${UI_CHIP_TOGGLE} DRY RUN ${COLOR_RESET}"
+            _ui_pill " DRY RUN " "$UI_CHIP_TOGGLE" badge
+            badge="  $badge"
         else
             badge="  [DRY RUN]"
         fi
@@ -493,8 +514,14 @@ _ui_menu_line() {
     local text="${UI_M_LINES[$1]}" re=$'\033''\[[0-9;]*m'
     if (( $1 == UI_M_SEL )); then
         while [[ "$text" =~ $re ]]; do text="${text/"${BASH_REMATCH[0]}"/}"; done
-        printf -v text '%-*s' "$UI_W" "$UI_PROMPT ${text:2}"
-        text="${UI_CHIP}${text}${COLOR_RESET}"
+        if [[ "$UI_ROUNDED" == true ]]; then
+            # the key's own round ends would show inside the bar
+            text=" $UI_PROMPT${text:2}"; text="${text//[$UI_CAP_L$UI_CAP_R]/ } "
+            while (( ${#text} < UI_W )); do text+=" "; done
+        else
+            printf -v text '%-*s' "$UI_W" "$UI_PROMPT ${text:2}"
+        fi
+        _ui_pill "$text" "$UI_CHIP" text
     fi
     printf -v "$2" '%s' "$text"
 }
@@ -702,7 +729,7 @@ _ui_choose_paint() {
         key="${choices[$(( i * 2 ))]}"; label="${choices[$(( i * 2 + 1 ))]}"
         out+="$sep"
         if (( i != at )); then out+=" ${UI_ACCENT}${key}${COLOR_RESET} ${UI_DIM}${label}${COLOR_RESET} "
-        elif [[ -n "$UI_CHIP" ]]; then out+="${UI_CHIP} ${key} ${label} ${COLOR_RESET}"
+        elif [[ -n "$UI_CHIP" ]]; then _ui_pill " $key $label " "$UI_CHIP" label; out+="$label"
         else out+="[${key} ${label}]"; fi
         if (( stacked )); then sep="$eol"$'\n '; else sep=" "; fi
     done

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- The folder browser keeps responding on slow network drives: previews are read in the background, and each folder is read once instead of twice.
 - Renaming names written with underscores: `studio_some_long_title.mp4` became `[Studio_some_long_title].mp4`, with the whole name as the studio. Only the first word is the tag now, and renaming again repairs names made that way. `--tidy` also drops a leading video site.
 - Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back. Flattening a folder moves them up with the video.
 - `--tidy` drops what releases add at the end of a name: `SD MP4 GROUP`, `720p-Group`, `[Group]`. Years, part numbers and tags such as `[BTS]` stay.
@@ -41,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- **Rounded corners** (Settings, Colour theme, R): highlights and keys get round ends. Off by default, because the font needs the shapes; Nerd Fonts and Windows Terminal have them.
 - **Fix Sideways Photos** (File Operations, Image Operations, 6; or `vmgr photos <folder>`): finds JPG photos whose camera note says they are sideways and turns the picture itself, without loss of quality when `jpegtran` is installed. Undo puts the originals back.
 - Fix Sideways Photos can also look at the pictures themselves (`vmgr photos <folder> --look`), for photos whose note is missing or wrong. A model that runs on your own computer (downloaded once, 77 MB) says which way is up. A page shows the photos as they would look, you can leave some out, and doubtful ones are left alone. Needs `python3` with `onnxruntime`. Checking the notes is much faster on network drives.
 - Files that Dropbox or OneDrive keeps online only are no longer read, because that downloads them (WSL). Library health, duplicates, subtitles, covers, music and image conversion leave them out and say how many; the catalog lists them by name and size. `--include-online`, or `O` in Settings, reads them too.

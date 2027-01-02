@@ -495,6 +495,7 @@ Undo puts names and moved files back. Downloaded covers and `movie.nfo` files st
 - Press a single key to choose: no Enter needed. `Esc` goes back one level (it does nothing on the main menu).
 - The header always shows whether **Dry run** is on and which folder is currently selected.
 - **Settings > Colour theme** offers ocean, neon, cherry, midnight, gold and plain. A theme applies as soon as you pick it
+- **Rounded corners** (`R` on the same screen) gives highlights and keys round ends. It needs a font with those shapes, such as a Nerd Font, or Windows Terminal. If you see boxes or question marks, turn it off again with `R`
 - With `chafa` installed, covers show in the folder browser and when you choose between movies. Settings `C` turns this off
 - With `img2sixel` installed too (`sudo apt install libsixel-bin`), the movie picker shows real pictures in terminals that support sixel, such as Windows Terminal 1.22 and later. `UI_SIXEL=off vmgr` goes back to characters
 - Colors and box drawing adapt to your terminal. Set `NO_COLOR=1` (or use `TERM=dumb`) for plain output with
