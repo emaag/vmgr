@@ -247,7 +247,8 @@ _tpdb_art() {
             printf -v line '\033[%dG%s%s' $(( 3 + i * (width + 2) )) "${cells[$r]:-}" "$COLOR_RESET"
             TPDB_ART[$r]+="$line"
         done
-        printf -v line '\033[%dG%s %s %s' $(( 3 + i * (width + 2) + width / 2 - 2 )) "$UI_CHIP" "$(( i + 1 ))" "$COLOR_RESET"
+        _ui_pill " $(( i + 1 )) " "$UI_CHIP" line
+        printf -v line '\033[%dG%s' $(( 3 + i * (width + 2) + width / 2 - 2 )) "$line"
         TPDB_ART[$rows]+="$line"
     done
     # real pictures go last, on the line with the numbers: text written later erases them

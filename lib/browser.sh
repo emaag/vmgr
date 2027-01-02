@@ -98,25 +98,82 @@ _browser_mtime() {
     stat -L -c %Y "$1" 2>/dev/null || stat -L -f %m "$1" 2>/dev/null
 }
 
+# Read directory $1 once and print it for _browser_store: "m<mtime>", then "d<name>" per
+# subfolder ($2 = 1: hidden ones too) and "v<name>" per video, all in one go.
+# GNU find tells folders and files apart without asking the drive about each entry.
+_browser_scan() {
+    local dir="${1%/}" hidden="${2:-0}" mtime list line
+    mtime="$(_browser_mtime "${dir:-/}")"
+    list="$(
+        if find "${dir:-/}" -maxdepth 0 -printf '' 2>/dev/null; then
+            find "${dir:-/}" -mindepth 1 -maxdepth 1 \( -type d -printf 'd%f\n' -o -type f -printf 'f%f\n' \) 2>/dev/null
+        else
+            find "${dir:-/}" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sed 's|^.*/|d|'
+            find "${dir:-/}" -mindepth 1 -maxdepth 1 -type f 2>/dev/null | sed 's|^.*/|f|'
+        fi | while IFS= read -r line; do
+            case "$line" in
+                d.*) [[ "$hidden" == 1 ]] && printf '%s\n' "$line" ;;
+                d*)  printf '%s\n' "$line" ;;
+                f*)  is_video_file "${line:1}" && printf 'v%s\n' "${line:1}" ;;
+            esac
+        done | LC_ALL=C sort -f
+    )"
+    printf 'm%s\n%s\n' "$mtime" "$list"
+}
+
+# Put what _browser_scan prints (on stdin) in the cache under key $1
+_browser_store() {
+    local line mtime="" subs="" vids=""
+    while IFS= read -r line; do
+        case "$line" in
+            m*) mtime="${line:1}" ;;
+            d*) subs+="${subs:+$'\n'}${line:1}" ;;
+            v*) vids+="${vids:+$'\n'}${line:1}" ;;
+        esac
+    done
+    (( ${#BROWSER_CACHE_MTIME[@]} >= BROWSER_CACHE_MAX )) && browser_cache_clear
+    BROWSER_CACHE_SUBS[$1]="$subs"
+    BROWSER_CACHE_VIDS[$1]="$vids"
+    # No mtime (stat failed) means never trust the entry on the next call
+    BROWSER_CACHE_MTIME[$1]="$mtime"
+}
+
+# A preview is read in the background, so that keys keep working meanwhile.
+# _BROWSER_BG_KEY is the cache key being read, empty when there is none.
+_BROWSER_BG_KEY=""; _BROWSER_BG_FD=""; _BROWSER_BG_PID=""
+_browser_bg_start() {
+    _browser_bg_stop
+    exec {_BROWSER_BG_FD}< <(_browser_scan "$1" "$2" </dev/null 2>/dev/null)
+    _BROWSER_BG_PID=$!
+    _BROWSER_BG_KEY="$1|$2"
+}
+_browser_bg_ready() { IFS= read -r -t 0 -u "$_BROWSER_BG_FD" 2>/dev/null; }
+# Waits for the rest, if any
+_browser_bg_collect() {
+    _browser_store "$_BROWSER_BG_KEY" <&"$_BROWSER_BG_FD"
+    exec {_BROWSER_BG_FD}<&-
+    _BROWSER_BG_KEY=""
+}
+_browser_bg_stop() {
+    [[ -n "$_BROWSER_BG_KEY" ]] || return 0
+    exec {_BROWSER_BG_FD}<&-
+    kill "$_BROWSER_BG_PID" 2>/dev/null
+    _BROWSER_BG_KEY=""
+}
+
 # Fill BROWSER_SUBS (subfolder names) and BROWSER_VIDS (video file names) for
 # directory $1; $2 = 1 to include hidden folders. Served from cache when the
-# directory's mtime is unchanged.
+# directory's mtime is unchanged; with $3 = 1 without asking the drive at all.
 browser_dir_entries() {
     local dir="$1" hidden="${2:-0}" key mtime
     key="$dir|$hidden"
-    mtime="$(_browser_mtime "$dir")"
+    if [[ "${3:-0}" == 1 ]]; then mtime="${BROWSER_CACHE_MTIME[$key]-}"; else mtime="$(_browser_mtime "$dir")"; fi
 
     if [[ -n "$mtime" && "${BROWSER_CACHE_MTIME[$key]-}" == "$mtime" ]]; then
         BROWSER_CACHE_HITS=$(( BROWSER_CACHE_HITS + 1 ))
     else
         BROWSER_CACHE_MISSES=$(( BROWSER_CACHE_MISSES + 1 ))
-        if (( ${#BROWSER_CACHE_MTIME[@]} >= BROWSER_CACHE_MAX )); then
-            browser_cache_clear
-        fi
-        BROWSER_CACHE_SUBS[$key]="$(browser_list_subdirs "$dir" "$hidden")"
-        BROWSER_CACHE_VIDS[$key]="$(browser_list_videos "$dir")"
-        # No mtime (stat failed) means never trust the entry on the next call
-        BROWSER_CACHE_MTIME[$key]="$mtime"
+        _browser_store "$key" < <(_browser_scan "$dir" "$hidden")
     fi
 
     BROWSER_SUBS=(); BROWSER_VIDS=()
@@ -133,14 +190,16 @@ browser_dir_entries() {
 # seconds and return 2. Arrow keys and friends come
 # back as UP DOWN LEFT RIGHT PGUP PGDN ENTER ESC; anything else as the char.
 _browser_read_key() {
-    local _key _seq="" _extra _rc
+    local _key _seq="" _extra _waited=0
     if [[ -n "${2:-}" ]]; then
-        IFS= read -rsn1 -t "$2" _key; _rc=$?
-        (( _rc > 128 )) && return 2
-        (( _rc == 0 )) || return 1
-    else
-        IFS= read -rsn1 _key || return 1
+        # Not "read -t SECONDS": a key that arrives just as that gives up is lost.
+        # With -t 0, read only tells whether there is something to read.
+        until IFS= read -rs -t 0 2>/dev/null; do
+            (( _waited )) && return 2
+            sleep "$2"; _waited=1
+        done
     fi
+    IFS= read -rsn1 _key || return 1
 
     case "$_key" in
         $'\033')
@@ -256,7 +315,7 @@ _browser_build_preview() {
     local dir="$1" show_hidden="$2" name
     local -a subs vids
     rtext=(); rkind=()
-    browser_dir_entries "$dir" "$show_hidden"
+    browser_dir_entries "$dir" "$show_hidden" 1
     subs=("${BROWSER_SUBS[@]}")
     vids=("${BROWSER_VIDS[@]}")
 
@@ -280,7 +339,7 @@ _browser_interactive() {
     local -a dirs=()
     local sel=0 top=0 reload=1 key msg="" n_videos=0 rows cols visible count i
     local preview_path="" rtext=() rkind=() resized=1 first_screen=1
-    local preview_name="" preview_due=0 pp="" COLUMNS
+    local preview_name="" preview_due=0 waited=0 pp="" COLUMNS
     local -a rpic=()
     local pic_w=0 pictures=0
     ui_pictures_on && pictures=1
@@ -394,9 +453,15 @@ _browser_interactive() {
                 lcell="${UI_DIM}${ltxt}${COLOR_RESET}"
             elif (( idx < count )); then
                 if (( idx == sel )); then
-                    _browser_fit "${UI_PROMPT} ${dirs[$idx]}/" "$lw" ltxt
+                    if [[ "${UI_ROUNDED:-false}" == true ]]; then
+                        # room for the round ends; the bar shows the place without a mark
+                        _browser_fit "  ${dirs[$idx]}/" $(( lw - 1 )) ltxt
+                    else
+                        _browser_fit "${UI_PROMPT} ${dirs[$idx]}/" "$lw" ltxt
+                    fi
                     _browser_pad "$ltxt" "$lw" ltxt
-                    lcell="${hl}${ltxt}${COLOR_RESET}"
+                    if declare -F _ui_pill >/dev/null; then _ui_pill "$ltxt" "$hl" lcell
+                    else lcell="${hl}${ltxt}${COLOR_RESET}"; fi
                 else
                     _browser_fit "  ${dirs[$idx]}/" "$lw" ltxt
                     _browser_pad "$ltxt" "$lw" ltxt
@@ -441,7 +506,24 @@ _browser_interactive() {
 
         # ── Input ───────────────────────────────────────────────────────────
         if (( preview_due )); then
-            _browser_read_key key 0.04; i=$?
+            i=2
+            if [[ -z "${BROWSER_CACHE_MTIME["$pp|$show_hidden"]-}" ]]; then
+                if [[ "$_BROWSER_BG_KEY" != "$pp|$show_hidden" ]]; then
+                    _browser_read_key key 0.04; i=$?
+                    (( i == 2 )) && _browser_bg_start "$pp" "$show_hidden"
+                fi
+                waited=0
+                while (( i == 2 )) && ! _browser_bg_ready; do
+                    _browser_read_key key 0.05; i=$?
+                    # slow: say so instead of showing another folder's contents
+                    if (( i == 2 && ++waited == 8 )) && [[ "${rtext[*]-}" != "Reading..." ]]; then
+                        rkind=(m); rtext=("Reading..."); rpic=(); preview_name=""
+                        (( count > 0 )) && preview_name="${dirs[$sel]}"
+                        continue 2
+                    fi
+                done
+                (( i == 2 )) && _browser_bg_collect
+            fi
             if (( i == 2 )); then
                 _browser_build_preview "$pp" "$show_hidden"
                 rpic=()
@@ -471,6 +553,8 @@ _browser_interactive() {
             PGDN)   sel=$(( sel + visible )); (( sel > count - 1 )) && sel=$(( count > 0 ? count - 1 : 0 )) ;;
             RIGHT|l)
                 if (( count > 0 )); then
+                    # already being read for the preview: use that
+                    [[ "$_BROWSER_BG_KEY" == "$current_dir/${dirs[$sel]}|$show_hidden" ]] && _browser_bg_collect
                     _browser_goto "$current_dir/${dirs[$sel]}" || msg="Cannot open ${dirs[$sel]}/"
                 fi
                 ;;
@@ -507,6 +591,7 @@ _browser_interactive() {
                 return 1
                 ;;
             f|F)
+                _browser_bg_stop
                 browser_cache_clear
                 reload=1; preview_path=""
                 msg="Refreshed"
@@ -626,6 +711,7 @@ browse_directory() {
     printf '\033[?25l'
     _browser_interactive "$current_dir"
     local rc=$?
+    _browser_bg_stop
     [[ -n "$saved_tty" ]] && stty "$saved_tty" 2>/dev/null
     trap - WINCH
     printf '\033[?25h\033[2J\033[H'

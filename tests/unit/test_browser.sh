@@ -262,3 +262,20 @@ test_default_start_finds_a_wsl_windows_videos_folder() {
     HOME="$saved_home"; BROWSER_RECENT_FILE="$saved_recent"; BROWSER_WIN_USERS_DIR="$saved_win"; USER="$saved_user"
     rm -rf "$home" "$win"
 }
+
+test_browser_background_read() {
+    local d; d="$(mktemp -d)"
+    mkdir "$d/b dir" "$d/A" "$d/.hid"; touch "$d/v 2.mp4" "$d/V1.mkv" "$d/note.txt"
+    browser_cache_clear
+    _browser_bg_start "$d" 0
+    _browser_bg_collect
+    # the folder is gone: what follows can only come from that read
+    rm -rf "$d"
+    browser_dir_entries "$d" 0 1
+    assert_equals "A|b dir" "$(IFS='|'; echo "${BROWSER_SUBS[*]}")" "background: folders, without hidden ones"
+    assert_equals "v 2.mp4|V1.mkv" "$(IFS='|'; echo "${BROWSER_VIDS[*]}")" "background: videos only"
+    d="$(mktemp -d)"
+    _browser_bg_start "$d" 0; _browser_bg_stop
+    assert_equals "|" "$_BROWSER_BG_KEY|${BROWSER_CACHE_MTIME["$d|0"]-}" "background: a stopped read leaves nothing behind"
+    rm -rf "$d"
+}

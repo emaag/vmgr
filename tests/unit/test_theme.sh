@@ -274,3 +274,25 @@ test_choose_keys() {
     local rc=0; _pick 0 Y a < /dev/null || rc=$?
     assert_equals "1" "$rc" "choose: end of input"
 }
+
+test_rounded_corners() {
+    local out square l="$UI_CAP_L" r="$UI_CAP_R" UI_ROUNDED=false UI_W=30
+    local UI_CHIP=$'\033[1;38;5;16;48;5;81m' UI_CHIP_TOGGLE=$'\033[1;38;5;16;48;5;215m'
+    square="$(ui_item 1 Rename | _strip)"
+    assert_not_contains "$l" "$square" "rounded: off, nothing round"
+    UI_ROUNDED=true
+    out="$(ui_item 1 Rename | _strip)"
+    assert_contains "${l}1${r}" "$out" "rounded: the key has round ends"
+    assert_equals "${#square}" "${#out}" "rounded: and the line keeps its width"
+    _ui_pill " Y yes " "$UI_CHIP" out
+    assert_contains $'\033[0;38;5;81m'"$l" "$out" "rounded: the ends have the color of the highlight"
+    _ui_pill " x " $'\033[7m' out
+    assert_equals $'\033[7m x '"$COLOR_RESET" "$out" "rounded: square where the color is not known"
+    UI_M_LINES=("$(ui_item 1 Rename)"); UI_M_SEL=0
+    _ui_menu_line 0 out; out="$(_strip <<< "$out")"
+    assert_equals "$l" "${out:0:1}" "rounded: the bar starts round"
+    assert_equals "$r" "${out:${#out}-1}" "rounded: and ends round"
+    assert_equals "30" "${#out}" "rounded: the bar fills the menu"
+    out="${out:1:${#out}-2}"
+    assert_not_contains "$l" "$out" "rounded: the key inside the bar is flat"
+}

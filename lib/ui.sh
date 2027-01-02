@@ -522,6 +522,8 @@ show_theme_menu() {
     local bar plain
     _ui_bar 7 10 24 bar plain
     printf '  %s   %s%s done%s   %s%s careful%s   %s%s failed%s\n\n' "$bar" "$UI_OK" "$SYMBOL_CHECK" "$COLOR_RESET" "$UI_WARN" "$UI_WARN_MARK" "$COLOR_RESET" "$UI_ERR" "$SYMBOL_CROSS" "$COLOR_RESET"
+    ui_item_toggle R "Rounded corners" "$UI_ROUNDED"
+    printf '       %sNeeds a font with round ends, such as a Nerd Font, or Windows Terminal%s\n\n' "$UI_DIM" "$COLOR_RESET"
     ui_item B "Back" "" back
     ui_prompt "Try one"
 }
@@ -529,6 +531,11 @@ show_theme_menu() {
 _handle_theme_choice() {
     case "$1" in
         [1-6]) ui_set_theme "${UI_THEMES[$(( $1 - 1 ))]}" && ui_pref_set theme "$UI_THEME"; return 0 ;;
+        r|R)
+            if [[ "$UI_ROUNDED" == true ]]; then UI_ROUNDED=false; ui_pref_set rounded off
+            elif (( ! _VM_ASCII )); then UI_ROUNDED=true; ui_pref_set rounded on; fi
+            return 0
+            ;;
         b|B) return 1 ;;
         *) return 2 ;;
     esac
