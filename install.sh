@@ -72,11 +72,11 @@ install_dependencies() {
             if [[ $REPLY =~ ^[Yy]$ ]]; then
                 if command_exists sudo; then
                     sudo apt-get update
-                    sudo apt-get install -y jq ffmpeg libimage-exiftool-perl imagemagick
+                    sudo apt-get install -y jq ffmpeg libimage-exiftool-perl imagemagick libjpeg-turbo-progs
                     echo -e "${COLOR_GREEN}${SYMBOL_CHECK}${COLOR_RESET} Dependencies installed!"
                 else
                     echo -e "${COLOR_RED}${SYMBOL_CROSS}${COLOR_RESET} sudo not available. Please install manually:"
-                    echo "  apt-get install jq ffmpeg libimage-exiftool-perl imagemagick"
+                    echo "  apt-get install jq ffmpeg libimage-exiftool-perl imagemagick libjpeg-turbo-progs"
                 fi
             fi
             ;;
@@ -102,7 +102,7 @@ install_dependencies() {
             read -p "Install packages with Homebrew? (y/n): " -n 1 -r
             echo ""
             if [[ $REPLY =~ ^[Yy]$ ]]; then
-                brew install jq ffmpeg exiftool imagemagick
+                brew install jq ffmpeg exiftool imagemagick jpeg-turbo
                 echo -e "${COLOR_GREEN}${SYMBOL_CHECK}${COLOR_RESET} Dependencies installed!"
             fi
             ;;

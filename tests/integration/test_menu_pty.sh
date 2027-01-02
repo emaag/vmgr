@@ -292,6 +292,13 @@ test_pty_batch_folders_take_arrows() {
     _teardown
 }
 
+test_pty_sideways_photos_from_the_menu() {
+    command -v exiftool >/dev/null 2>&1 || return 0
+    _setup_rename_folder
+    assert_equals "1" "$(DRV_FIND='No JPG photos to look at' _drive 'fs166\r')" "image operations: 6 looks for sideways photos"
+    _teardown
+}
+
 test_pty_menu_keeps_its_place() {
     _setup
     # open Utilities by key, go back, Enter opens it again

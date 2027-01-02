@@ -66,6 +66,7 @@ load_module "covers.sh"
 load_module "movies.sh"
 load_module "health.sh"
 load_module "junk.sh"
+load_module "photos.sh"
 load_module "music.sh"
 load_module "plan.sh"
 load_module "auto.sh"
@@ -213,6 +214,8 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
     duplicates <dir>        Find duplicate files
     junk <dir>              Report leftover files (.nfo, .url, Thumbs.db ...);
                             with --apply, move them to the trash
+    photos <dir>            Find JPG photos stored sideways, subfolders too; with
+                            --apply, turn them (Undo puts the originals back)
     music <dir>             Organize audio files into Artist/Album folders from their
                             tags (report only; --apply moves, Undo restores)
     auto <dir>              Unattended pipeline for a drive that drops: resume pending
@@ -839,7 +842,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -860,7 +863,7 @@ parse_arguments() {
                 # --undo-organize must stop them, not be ignored
                 if [[ -z "$directory" && "$1" != -* ]]; then
                     case "$command" in
-                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
+                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
                             directory="$1"
                             shift
                             continue
@@ -883,7 +886,7 @@ parse_arguments() {
     if [[ "$command" != "batch" && "$command" != "list-undo" && "$command" != "empty-trash" && "$command" != "reddit-setup" && "$command" != "auto" && "$command" != "music-plan" && "$command" != "rename-plan" && "$command" != "flatten-plan" && "$command" != "plan-apply" && "$command" != "catalog-list" && "$command" != "catalog-search" && "$command" != "catalog-duplicates" && "$command" != "catalog-report" && "$command" != "catalog-export" && "$command" != "undo-organize" && "$command" != "organize" && "$command" != "reddit" && "$command" != "new-movie" && "$command" != "reddit-favorites" && "$command" != "reddit-update" ]]; then
         # The read-only reports default to the current folder; changing files
         # (junk --apply) always needs an explicit directory.
-        if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "music" && "${JUNK_APPLY:-false}" != true ]]; }; then
+        if [[ -z "$directory" ]] && { [[ "$command" == "covers" ]] || [[ "$command" == "photos" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "junk" && "${JUNK_APPLY:-false}" != true ]] || [[ "$command" == "music" && "${JUNK_APPLY:-false}" != true ]]; }; then
             directory="."
             log_info "No directory given, using the current folder: $PWD"
         fi
@@ -941,6 +944,13 @@ parse_arguments() {
             start_operation "Clean Junk Files"
             clean_junk "$directory" "${JUNK_APPLY:-false}"
             end_operation
+            ;;
+        photos)
+            local photos_rc=0
+            start_operation "Sideways Photos"
+            turn_sideways_photos "$directory" "${JUNK_APPLY:-false}" true || photos_rc=$?
+            end_operation
+            (( photos_rc == 0 )) || exit "$photos_rc"
             ;;
         auto)
             start_operation "Auto: $(basename "$directory")"

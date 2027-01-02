@@ -9,7 +9,7 @@ _vmgr_completion() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
     # Main commands
-    local commands="help rename flatten cleanup duplicates similar covers new-movie movie-info movie-rename health gallery junk music music-plan rename-plan flatten-plan plan-apply auto subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup reddit-favorites reddit-update"
+    local commands="help rename flatten cleanup duplicates similar covers new-movie movie-info movie-rename health gallery junk photos music music-plan rename-plan flatten-plan plan-apply auto subtitles workflow-new workflow-clean batch reddit catalog catalog-list catalog-search catalog-duplicates catalog-report catalog-export reddit-setup reddit-favorites reddit-update"
 
     # Special commands (prefixed with --)
     local special_commands="--organize --undo-organize --list-undo --empty-trash"
@@ -162,7 +162,7 @@ _vmgr_completion() {
             COMPREPLY=( $(compgen -W "${commands} ${options}" -- ${cur}) )
             return 0
             ;;
-        rename|flatten|cleanup|duplicates|similar|covers|junk|music|music-plan|rename-plan|flatten-plan|auto|subtitles|workflow-new|workflow-clean|catalog)
+        rename|flatten|cleanup|duplicates|similar|covers|junk|photos|music|music-plan|rename-plan|flatten-plan|auto|subtitles|workflow-new|workflow-clean|catalog)
             # After a command, offer directory completion
             COMPREPLY=( $(compgen -d -- ${cur}) )
             return 0
