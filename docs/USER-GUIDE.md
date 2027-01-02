@@ -447,8 +447,10 @@ shows the possible movies when it is unclear.
 | `health <dir>` | Lists videos that cannot be read or are cut short, unfinished downloads, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
 | `gallery <dir>` | Builds the poster wall: one web page with every cover, details, search and filters. `--open` shows it |
 
-The poster wall is saved in `~/.video-manager-logs/gallery` with small copies of the covers inside it, so it works
-offline. **Blur covers** hides the pictures. Build it again after adding movies; covers it has seen before are quick.
+The poster wall is saved in the library folder itself, as `Poster wall.html`. It points at the covers and videos there, so it
+is small and also works from another computer that can open the folder. If that folder cannot be written to, the page goes in
+`~/.video-manager-logs/gallery` with small copies of the covers inside it. **Blur covers** hides the pictures. Build it again after adding movies. Any folder will do: loose videos in it get a card each, with the
+picture of the same name or else a still from the video (this needs `ffmpeg`).
 
 Choose **My library folder** (`M`) in the Movie Library to see its movies, size, covers and details on the main menu.
 
@@ -520,6 +522,8 @@ subfolders). If the folder only contains subfolders of videos, the prompt says s
 **[4] Flatten Directory**: moves every video from the subfolders up into the folder (name conflicts get a `(1)` suffix)
 **[5] Full Cleanup**: rename, then a duplicate report
 **[6] Image Operations**: convert JPEG/PNG/WebP/HEIC (or all) to JPG; needs ImageMagick; has its own Recursive and Dry run toggles. **Fix Sideways Photos** turns JPGs whose camera note says they are sideways (needs `exiftool`; `jpegtran` keeps full quality), shows the list first, and keeps the originals in the trash for Undo. For photos whose note is missing or wrong it offers to look at the pictures themselves, with a model that runs on your computer (2 to 3 seconds per photo; needs `python3` with `onnxruntime`). Check the page it opens before you agree, and check the photos before you empty the trash: `--look --apply` on the command line turns them without asking
+
+**[9] Sort New Videos**: moves videos from one folder into star folders (one per name) and studio folders (one per studio) that you already have. The star comes first: a name counts only as whole words. Without a star, the `[Studio]` tag decides; `[BrazzersExxtra]` goes to `Brazzers` only if that folder already holds such videos. When more than 5 videos of one star or studio have no folder, they get one inside the folder with new videos; make a star or studio folder later and the next sort moves them on. A video whose name is taken in its folder goes to `dupes` inside the folder with new videos. Videos changed in the last 5 minutes, and the rest, stay where they are
 **[7] Batch Processing**: the same operations over several folders (below)
 **[8] Automated Workflows**: multi-step clean-ups (below)
 **[D] Toggle Dry Run**: the header shows the state

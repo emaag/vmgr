@@ -45,12 +45,24 @@ test_poster_wall() {
     _is '.movies[0].plot' $'First line.\nSecond "line".' "a plot of several lines"
     _is '.movies[0].cast | join(",")' 'Ann Actor,Bo Player' "cast"
     _is '.movies[0] | "\(.year) \(.minutes) \(.studio) \(.tags[0])"' '2018 95 Big Studio Drama' "details"
-    _is '.movies[0].front' "data:image/jpeg;base64,$(printf JPEGDATA | base64)" "cover is inside the page, any case"
+    assert_equals "$LIB/Poster wall.html" "$GALLERY_FILE" "gallery: the page is in the library"
+    assert_matches '^\./Rough%20%26%20100%25%20%231%20.*\.jpg$' "$(jq -r '.movies[0].front' <<< "$data" | tr 'JPG' 'jpg')" "gallery: covers are linked from there"
+    assert_matches '^\./Rough' "$(jq -r '.movies[0].url' <<< "$data")" "gallery: and so are the videos, without a drive or server"
     _is '.movies[1] | "\(.title)|\(.year)|\(.front)|\(.size)"' 'Plain|2020||3' "without details the folder name counts"
     assert_contains 'Rough%20%26%20100%25%20%231%20(2019)/a.mp4' "$(jq -r '.movies[0].url' <<< "$data" | sed 's/%28/(/g;s/%29/)/g')" "gallery: the link to the video is escaped"
     assert_not_contains '</script> Title' "$(cat "$GALLERY_FILE")" "gallery: a title cannot end the script"
     assert_not_contains 'http' "$(sed '/id="data">/,/<\/script>/d' "$GALLERY_FILE")" "gallery: nothing is loaded from the internet"
-    assert_equals "$before" "$(find "$LIB" | sort)" "gallery: the library is not touched"
+    assert_equals "$before" "$(find "$LIB" ! -name "Poster wall.html" | sort)" "gallery: nothing else is added to the library"
+    library_gallery "$LIB" >/dev/null 2>&1
+    assert_equals "$LIB/Poster wall.html|2" "$GALLERY_FILE|${STATS[gallery_movies]}" "gallery: building again replaces the page"
+    # a file of that name that is not ours stays, and the page goes with the logs
+    echo mine > "$LIB/Poster wall.html"
+    ffmpeg() { return 1; }          # covers go in as they are
+    library_gallery "$LIB" >/dev/null 2>&1; data="$(_data)"
+    unset -f ffmpeg
+    assert_equals "mine" "$(cat "$LIB/Poster wall.html")" "gallery: another file of that name is kept"
+    assert_matches '/gallery/[^/]*\.html$' "$GALLERY_FILE" "gallery: then the page goes with the logs"
+    _is '.movies[0].front' "data:image/jpeg;base64,$(printf JPEGDATA | base64)" "with the covers inside it"
     rm -rf "$LIB"; mkdir "$LIB"; library_gallery "$LIB" >/dev/null 2>&1
     assert_equals "" "$GALLERY_FILE" "gallery: no page for an empty folder"
     _teardown
@@ -105,5 +117,40 @@ test_cover_in_a_folder_with_percent() {
         _cover_encode "$TEST_TMPDIR/in.jpg" "$d/folder.jpg" >/dev/null 2>&1
         assert_file_exists "$d/folder.jpg" "covers: a % in the folder name"
     else assert_equals 1 1 "covers: % skipped (no ffmpeg)"; fi
+    _teardown
+}
+
+test_gallery_windows_addresses() {
+    wslpath() { case "$2" in /mnt/l*) printf '%s' '\\srv\share'"${2#/mnt/l}" | tr / '\\' ;; /mnt/c*) printf 'C:%s' "${2#/mnt/c}" | tr / '\\' ;; *) printf '%s' '\\wsl.localhost\U'"$2" | tr / '\\' ;; esac; }
+    cmd.exe() { echo yes; }
+    assert_equals 'L:\My films\a.html' "$(_gallery_windows_path "/mnt/l/My films/a.html")" "address: a mapped drive keeps its letter"
+    assert_equals 'file:///L:/My films' "$(_gallery_url "/mnt/l/My films")" "address: also for the browser"
+    assert_equals 'C:\x' "$(_gallery_windows_path /mnt/c/x)" "address: a local drive"
+    assert_equals '\\wsl.localhost\U\home\x' "$(_gallery_windows_path /home/x)" "address: a folder inside Ubuntu"
+    cmd.exe() { return 1; }
+    assert_equals '\\srv\share\x' "$(_gallery_windows_path /mnt/l/x)" "address: the network address when Windows has no such drive"
+    unset -f wslpath cmd.exe
+}
+
+test_poster_wall_of_loose_videos() {
+    _setup
+    if ! command -v jq >/dev/null 2>&1; then assert_equals 1 1 "gallery: skipped (no jq)"; _teardown; return; fi
+    local d="$TEST_TMPDIR/loose" data
+    mkdir -p "$d/A Movie (2001)"
+    echo 1 > "$d/A Movie (2001)/m.mp4"; echo 1 > "$d/A Movie (2001)/m2.mp4"
+    echo 1 > "$d/[Big Studio] 2026-01-02 Jane & Co #1.mp4"; echo 1 > "$d/plain name.mkv"; echo 1 > "$d/[Only].mp4"; echo PIC > "$d/plain name.jpg"
+    # stands for the still: writes its last argument
+    ffmpeg() { printf STILL > "${!#}"; }
+    library_gallery "$d" >/dev/null 2>&1; data="$(_data)"
+    unset -f ffmpeg
+    _has() { assert_equals "$2" "$(jq -r "$1" <<< "$data" | tr -d '\r')" "loose videos: $3"; }
+    _has '.kind + " " + (.movies | length | tostring)' 'videos 4' "a card each, and one for the folder"
+    _has '[.movies[] | select(.studio == "Big Studio") | .title, .year] | join("|")' 'Jane & Co #1|2026' "studio, date and title from the name"
+    _has '[.movies[] | select(.studio == "Big Studio") | .url][0]' './%5BBig%20Studio%5D%202026-01-02%20Jane%20%26%20Co%20%231.mp4' "the link plays that video"
+    _has '[.movies[] | select(.studio == "Big Studio") | .folderUrl][0]' '.' "and its folder is this one"
+    _has '[.movies[] | select(.studio == "Big Studio") | .front][0]' "data:image/jpeg;base64,$(printf STILL | base64)" "a still when there is no picture"
+    _has '[.movies[] | select(.title == "plain name") | .front][0]' './plain%20name.jpg' "or the picture with the same name"
+    _has '[.movies[].title] | sort | join("|")' 'A Movie|Jane & Co #1|[Only]|plain name' "a name that is only a tag stays"
+    assert_equals "5" "$(find "$d" -type f ! -name "Poster wall.html" ! -name "*.jpg" | wc -l | tr -d ' ')" "loose videos: no stills are left in the folder"
     _teardown
 }

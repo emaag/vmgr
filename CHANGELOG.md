@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- The poster wall is saved in the library folder (`L:\Films\Poster wall.html`) instead of inside WSL, and its Play and Open folder links work for libraries on a mapped network drive. It links to the covers instead of holding copies, so a large library no longer makes a page of 100 MB. **Copy path** copies a movie's folder, to paste in File Explorer.
 - The folder browser keeps responding on slow network drives: previews are read in the background, and each folder is read once instead of twice.
 - Renaming names written with underscores: `studio_some_long_title.mp4` became `[Studio_some_long_title].mp4`, with the whole name as the studio. Only the first word is the tag now, and renaming again repairs names made that way. `--tidy` also drops a leading video site.
 - Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back. Flattening a folder moves them up with the video.
@@ -42,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- The poster wall works for any folder with videos: loose ones get a card each, with the picture of the same name or a still from the video, and the studio, date and title from the name.
+- **Sort New Videos** (File Operations, 9; or `vmgr sort <folder>`): moves new videos into the folders you have, by star first and then by studio. It lists them and asks first, matches whole names only, never overwrites, and Undo puts everything back. More than 5 videos of one star or studio without a folder get one among the new videos, and a video that is there already goes to `dupes`.
 - **Rounded corners** (Settings, Colour theme, R): highlights and keys get round ends. Off by default, because the font needs the shapes; Nerd Fonts and Windows Terminal have them.
 - **Fix Sideways Photos** (File Operations, Image Operations, 6; or `vmgr photos <folder>`): finds JPG photos whose camera note says they are sideways and turns the picture itself, without loss of quality when `jpegtran` is installed. Undo puts the originals back.
 - Fix Sideways Photos can also look at the pictures themselves (`vmgr photos <folder> --look`), for photos whose note is missing or wrong. A model that runs on your own computer (downloaded once, 77 MB) says which way is up. A page shows the photos as they would look, you can leave some out, and doubtful ones are left alone. Needs `python3` with `onnxruntime`. Checking the notes is much faster on network drives.
