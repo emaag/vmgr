@@ -186,6 +186,7 @@ _print_summary_card() {
     [[ ${STATS[files_restored]:-0}        -gt 0 ]] && rows+=("Files restored" "${STATS[files_restored]}")
     [[ ${STATS[files_downloaded]:-0}      -gt 0 ]] && rows+=("Downloaded" "${STATS[files_downloaded]}")
     [[ ${STATS[files_trashed]:-0}         -gt 0 ]] && rows+=("Moved to trash" "${STATS[files_trashed]}")
+    [[ ${STATS[photos_turned]:-0}         -gt 0 ]] && rows+=("Photos turned" "${STATS[photos_turned]}")
     [[ ${STATS[catalog_added]:-0}         -gt 0 ]] && rows+=("Cataloged (new)" "${STATS[catalog_added]}")
     [[ ${STATS[catalog_updated]:-0}       -gt 0 ]] && rows+=("Cataloged (updated)" "${STATS[catalog_updated]}")
     [[ ${STATS[catalog_removed]:-0}       -gt 0 ]] && rows+=("Removed from catalog" "${STATS[catalog_removed]}")

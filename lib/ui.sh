@@ -88,7 +88,7 @@ show_single_operations_menu() {
     ui_item 3 "Fix Bracket Spacing" "[Studio]title ${SYMBOL_ARROW} [Studio] title"
     ui_item 4 "Flatten Directory" "Move videos out of subfolders"
     ui_item 5 "Full Cleanup" "Rename, then list duplicates"
-    ui_item 6 "Image Operations" "Convert to JPG ${SYMBOL_ARROW}"
+    ui_item 6 "Image Operations" "Convert to JPG, fix sideways ${SYMBOL_ARROW}"
     echo ""
     ui_section "More"
     ui_item 7 "Batch Processing" "Several folders at once ${SYMBOL_ARROW}"
@@ -199,6 +199,7 @@ show_image_ops_menu() {
     ui_item 3 "Convert WebP to JPG"
     ui_item 4 "Convert HEIC to JPG"
     ui_item 5 "Convert All to JPG" "All Formats"
+    ui_item 6 "Fix Sideways Photos" "Turn JPGs the right way up"
     echo ""
     ui_item_toggle R "Toggle Recursive" "$IMAGE_RECURSIVE"
     ui_item_toggle D "Toggle Dry Run" "$DRY_RUN"
@@ -886,6 +887,15 @@ _handle_image_ops_choice() {
             if get_directory_input; then
                 start_operation "Convert All Images to JPG"
                 convert_all_images_to_jpg "$TARGET_FOLDER" "$DRY_RUN" "$IMAGE_RECURSIVE"
+                end_operation
+                ui_pause
+            fi
+            return 0
+            ;;
+        6)
+            if get_directory_input; then
+                start_operation "Fix Sideways Photos"
+                turn_sideways_photos "$TARGET_FOLDER" true "$IMAGE_RECURSIVE" true
                 end_operation
                 ui_pause
             fi
