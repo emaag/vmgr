@@ -27,7 +27,8 @@ _gallery_windows_path() {
     p="$(wslpath -w "$1" 2>/dev/null)" || return 1
     if [[ "$p" == '\\'* && "$1" =~ ^/mnt/([a-z])(/.*)?$ ]]; then
         letter="${BASH_REMATCH[1]^^}:"
-        if [[ "$(cd /mnt/c 2>/dev/null && cmd.exe /c "if exist $letter\\ echo yes" 2>/dev/null </dev/null)" == yes* ]]; then
+        # cmd.exe grumbles when started in a folder inside WSL; harmless without a C: there
+        if [[ "$(cd /mnt/c 2>/dev/null; cmd.exe /c "if exist $letter\\ echo yes" 2>/dev/null </dev/null)" == yes* ]]; then
             p="${BASH_REMATCH[2]:-/}"; p="$letter${p//\//\\}"
         fi
     fi
