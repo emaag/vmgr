@@ -215,7 +215,9 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
     junk <dir>              Report leftover files (.nfo, .url, Thumbs.db ...);
                             with --apply, move them to the trash
     photos <dir>            Find JPG photos stored sideways, subfolders too; with
-                            --apply, turn them (Undo puts the originals back)
+                            --apply, turn them (Undo puts the originals back).
+                            --look also checks the pictures themselves, with a
+                            model that runs on this computer
     music <dir>             Organize audio files into Artist/Album folders from their
                             tags (report only; --apply moves, Undo restores)
     auto <dir>              Unattended pipeline for a drive that drops: resume pending
@@ -530,6 +532,10 @@ parse_arguments() {
                 ;;
             --junk-partial)
                 JUNK_INCLUDE_PARTIAL=true
+                shift
+                ;;
+            --look)
+                PHOTO_LOOK=true
                 shift
                 ;;
             --apply)
@@ -948,7 +954,7 @@ parse_arguments() {
         photos)
             local photos_rc=0
             start_operation "Sideways Photos"
-            turn_sideways_photos "$directory" "${JUNK_APPLY:-false}" true || photos_rc=$?
+            turn_sideways_photos "$directory" "${JUNK_APPLY:-false}" true false "${PHOTO_LOOK:-false}" || photos_rc=$?
             end_operation
             (( photos_rc == 0 )) || exit "$photos_rc"
             ;;

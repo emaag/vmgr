@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Fix Sideways Photos** (File Operations, Image Operations, 6; or `vmgr photos <folder>`): finds JPG photos whose camera note says they are sideways and turns the picture itself, without loss of quality when `jpegtran` is installed. Undo puts the originals back.
+- Fix Sideways Photos can also look at the pictures themselves (`vmgr photos <folder> --look`), for photos whose note is missing or wrong. A model that runs on your own computer (downloaded once, 77 MB) says which way is up. A page shows the photos as they would look, you can leave some out, and doubtful ones are left alone. Needs `python3` with `onnxruntime`. Checking the notes is much faster on network drives.
 - Files that Dropbox or OneDrive keeps online only are no longer read, because that downloads them (WSL). Library health, duplicates, subtitles, covers, music and image conversion leave them out and say how many; the catalog lists them by name and size. `--include-online`, or `O` in Settings, reads them too.
 - **Poster wall** (`gallery <dir>`, or `W` in the Movie Library): one web page with every cover, details, search, filters and a play link. It works offline and stays on your computer.
 - **Colour themes**: ocean, neon, cherry, midnight, gold and plain, in Settings (`T`). Your choice is remembered.
