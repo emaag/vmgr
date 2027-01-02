@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Menus use up to 96 columns, so descriptions fit on one line. Finish screens show a bar for covers and offer the next step on one key.
-- Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before.
+- Arrow keys in the menus: Up and Down move a highlight, Enter or Right opens the item, Left or Esc goes back. Each menu keeps its place, and one taller than the window scrolls. Number and letter keys work as before. They also work in yes/no questions, the folder prompt, the next steps after an operation, batch folders, recent folders, and the advanced subtitle and catalog settings, which no longer need a typed number.
 - Smoother navigation: menus repaint in one step instead of blanking the screen, the folder browser moves the highlight at once and reads the preview when the keys pause, and an "Invalid option" message no longer holds up the next key.
 - Easier to use: `?` explains the menu you are in, and the main menu has `F` (choose the folder), `D` (dry run) and `U` (undo the last change). A folder you have chosen is offered again with Enter instead of the folder browser, and renames show the new names before asking.
 - `vmgr help` lists the usual commands and `vmgr help rename` explains one. A mistyped command gets a suggestion instead of the whole manual, and `vmgr <folder>` opens the menu with that folder chosen.

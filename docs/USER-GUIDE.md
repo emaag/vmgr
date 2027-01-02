@@ -506,7 +506,7 @@ Undo puts names and moved files back. Downloaded covers and `movie.nfo` files st
 
 Main menu **[1]**. Every operation asks which folder to work on with the directory browser (see below), then:
 - With **Dry run on**, it runs a preview first (`○ old name` / `→ [New] name`), shows a summary card, and asks "Apply these changes?".
-- With Dry run off, it shows how many files will change and a sample, and asks "Proceed? [y/N]" before touching anything.
+- With Dry run off, it shows how many files will change and a sample, and asks "Proceed?" (arrows and Enter, or Y/N; No is the default) before touching anything.
 - When it finishes you get a progress bar while it ran, a summary card (what was renamed or skipped, and how long it took), and a
   note that the changes are recorded for undo.
 

@@ -221,11 +221,20 @@ _batch_draw_queue() {
     fi
 
     echo ""
-    local UI_HINT_INDENT="  "
-    ui_hint_line "A" "add a folder" "S" "add every subfolder with videos" "T" "type a path"
-    ui_hint_line "X" "remove one" "C" "clear" "Enter" "run" "Q" "cancel"
+    ui_item A "Add a folder"
+    ui_item S "Add every subfolder with videos"
+    ui_item T "Type a path"
+    if (( n > 0 )); then
+        ui_item X "Remove one"
+        ui_item C "Clear the list"
+        ui_item R "Run"
+    fi
+    ui_item Q "Cancel" "" back
     [[ -n "$msg" ]] && printf '\n  %s%s%s\n' "$UI_WARN" "$msg" "$COLOR_RESET"
+    ui_prompt
 }
+# For ui_pick, which passes no arguments: uses the caller's title and msg
+_batch_draw_picker() { _batch_draw_queue "$title" "$msg"; }
 
 # Build the queue interactively into BATCH_FOLDERS. Returns 0 to run, 1 to cancel.
 _batch_pick_folders() {
@@ -233,8 +242,9 @@ _batch_pick_folders() {
     BATCH_FOLDERS=(); BATCH_VIDEO_COUNTS=()
 
     while true; do
-        _batch_draw_queue "$title" "$msg"; msg=""
-        _browser_read_key key || { TARGET_FOLDER="$saved_target"; return 1; }
+        # Enter runs the list, or adds the first folder
+        ui_pick key _batch_draw_picker "$( (( ${#BATCH_FOLDERS[@]} > 0 )) && echo R || echo A )" || { TARGET_FOLDER="$saved_target"; return 1; }
+        msg=""
         case "$key" in
             a|A)
                 if browse_directory "$start"; then
@@ -284,7 +294,7 @@ _batch_pick_folders() {
                 fi
                 ;;
             c|C) BATCH_FOLDERS=(); BATCH_VIDEO_COUNTS=(); msg="Cleared" ;;
-            ENTER|r|R)
+            r|R)
                 if (( ${#BATCH_FOLDERS[@]} > 0 )); then
                     TARGET_FOLDER="$saved_target"
                     return 0

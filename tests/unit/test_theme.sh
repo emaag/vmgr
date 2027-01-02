@@ -261,3 +261,16 @@ test_menu_paint_drops_a_cut_off_picture() {
     assert_not_contains "PICTURE" "$out" "menu: a picture with its top scrolled away is left out"
     assert_contains "num" "$out" "menu: the text on its line stays"
 }
+
+test_choose_keys() {
+    local k UI_CHIP="" TERM=dumb
+    _pick() { ui_choose k "$@" >/dev/null; }
+    _pick 0 Y a C b Esc c <<< "c"; assert_equals "C" "$k" "choose: a key takes its choice"
+    _pick 1 Y a C b Esc c <<< ""; assert_equals "C" "$k" "choose: Enter takes the highlighted one"
+    _pick 0 Y a C b Esc c < <(printf '\033[B\033OB\033[C\n'); assert_equals "Esc" "$k" "choose: Down and Right move, and stop at the end"
+    _pick 2 Y a C b Esc c < <(printf '\033[H\n'); assert_equals "Y" "$k" "choose: Home"
+    _pick 0 Y a C b Esc c < <(printf 'xq'); assert_equals "Esc" "$k" "choose: unknown keys wait, Q cancels"
+    _pick 1 W a Enter continue < <(printf 'x'); assert_equals "Enter" "$k" "choose: any other key continues"
+    local rc=0; _pick 0 Y a < /dev/null || rc=$?
+    assert_equals "1" "$rc" "choose: end of input"
+}

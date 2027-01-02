@@ -211,7 +211,7 @@ _print_summary_card() {
         rows+=("Subtitle lines" "${BASH_REMATCH[1]}" "Speech heard" "${BASH_REMATCH[2]}")
         if [[ "$SUBTITLE_CARD_COVERAGE" == *"No talking found in "* ]]; then
             rows+=("No talking found" "${SUBTITLE_CARD_COVERAGE##*No talking found in }")
-            [[ "${SUBTITLE_SENSITIVE:-false}" != true ]] && rows+=("If lines are missing" "delete the .srt, try --sensitive (menu 2, 4, 11)")
+            [[ "${SUBTITLE_SENSITIVE:-false}" != true ]] && rows+=("If lines are missing" "delete the .srt, try --sensitive (menu 2, 4, S)")
         fi
     fi
     [[ ${STATS[subtitles_translated]:-0}  -gt 0 ]] && rows+=("Subtitles translated" "${STATS[subtitles_translated]}")
