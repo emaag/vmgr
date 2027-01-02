@@ -5,10 +5,11 @@
 # VIDEO MANAGER ULTIMATE - LIBRARY VIEW MODULE
 #
 #   library_gallery  a web page with every movie's cover, details, search and filters.
-#                    One file, no internet needed, kept in ~/.video-manager-logs/gallery
+#                    One file, no internet needed, saved in the library folder itself
+#                    (or in ~/.video-manager-logs/gallery when that cannot be written)
 #   library_stats    the numbers on the home screen, counted in the background
 #
-# Reads folder.jpg, 2.jpg and movie.nfo; changes nothing in the library.
+# Reads folder.jpg, 2.jpg and movie.nfo; adds only that page to the library.
 #
 # Dependencies: core.sh, utils.sh, covers.sh, movies.sh, theme.sh
 # Module: gallery.sh
@@ -17,10 +18,26 @@
 
 # ── Poster wall ───────────────────────────────────────────────────────────────
 
+GALLERY_PAGE="Poster wall.html"
+
+# Path $1 as Windows shows it. wslpath turns a mapped network drive into its network
+# address (\\\\server\\share); this gives the drive letter when Windows knows it.
+_gallery_windows_path() {
+    local p letter
+    p="$(wslpath -w "$1" 2>/dev/null)" || return 1
+    if [[ "$p" == '\\'* && "$1" =~ ^/mnt/([a-z])(/.*)?$ ]]; then
+        letter="${BASH_REMATCH[1]^^}:"
+        if [[ "$(cd /mnt/c 2>/dev/null && cmd.exe /c "if exist $letter\\ echo yes" 2>/dev/null </dev/null)" == yes* ]]; then
+            p="${BASH_REMATCH[2]:-/}"; p="$letter${p//\//\\}"
+        fi
+    fi
+    printf '%s' "$p"
+}
+
 # Path of $1 as a browser on this computer opens it (a Windows browser under WSL)
 _gallery_url() {
     local p="$1"
-    if command -v wslpath >/dev/null 2>&1; then p="$(wslpath -m "$1" 2>/dev/null)" || p="$1"
+    if command -v wslpath >/dev/null 2>&1; then p="$(_gallery_windows_path "$1")" || p="$1"; p="${p//\\//}"
     elif command -v cygpath >/dev/null 2>&1; then p="$(cygpath -m "$1" 2>/dev/null)" || p="$1"; fi
     case "$p" in
         //*) printf 'file:%s' "$p" ;;       # \\wsl.localhost\... or a network share
@@ -79,8 +96,14 @@ _gallery_movie() {
     rel="$(_movie_rel "$dir")"; inside="${dir#"$MOVIE_ROOT"}"
     _gallery_scan "$dir"
     mkdir -p "$work"
-    _gallery_picture "$G_FRONT" "$work/front" "$cache"
-    _gallery_picture "$G_BACK" "$work/back" "$cache"
+    if [[ "$GALLERY_LINKED" == true ]]; then
+        # the page sits in the library: point at the covers instead of copying them
+        printf '%s' "${G_FRONT:+.${G_FRONT#"$MOVIE_ROOT"}}" > "$work/front"
+        printf '%s' "${G_BACK:+.${G_BACK#"$MOVIE_ROOT"}}" > "$work/back"
+    else
+        _gallery_picture "$G_FRONT" "$work/front" "$cache"
+        _gallery_picture "$G_BACK" "$work/back" "$cache"
+    fi
     printf -v line '%s\x1f' "${dir##*/}" "$rel" "$inside" "${G_VIDEOS[0]##*/}" "${#G_VIDEOS[@]}" \
         "$(_gallery_size "${G_VIDEOS[@]}")" "$(_browser_mtime "$dir")"
     printf '%s' "${line//[$'\n\r']/ }"
@@ -97,6 +120,7 @@ _gallery_json() {
         def text: gsub("<!\\[CDATA\\[|\\]\\]>"; "") | gsub("&lt;"; "<") | gsub("&gt;"; ">") | gsub("&quot;"; "\"") | gsub("&(apos|#39);"; "\u0027") | gsub("&amp;"; "&") | gsub("^\\s+|\\s+$"; "");
         def all($s; $t): [$s | match("<\($t)( [^>]*)?>(.*?)</\($t)>"; "gp") | .captures[1].string | text | select(. != "")];
         def link: split("/") | map(@uri) | join("/") | sub("^file%3A"; "file:") | sub("^file:///(?<d>[A-Za-z])%3A"; "file:///\(.d):");
+        def picture: if . == "" or startswith("data:") then . else link end;
         split("\u001f") as [$name, $rel, $inside, $video, $count, $size, $added, $raw, $front, $back]
         | (try ($raw | @base64d) catch "") as $nfo
         | ($nfo | if test("<movie[ >]") then . else "" end) as $nfo
@@ -108,7 +132,7 @@ _gallery_json() {
            minutes: ((all($own; "runtime")[0] // "0") | [match("[0-9]+").string][0] // "0" | tonumber),
            cast: [all($nfo; "actor")[] | capture("<name>(?<n>.*?)</name>"; "p").n | text], tags: all($own; "genre"), directors: all($own; "director"),
            folder: $rel, url: ($folder + "/" + $video | link), folderUrl: ($folder | link),
-           size: ($size | tonumber? // 0), files: ($count | tonumber? // 0), added: ($added | tonumber? // 0), front: $front, back: $back}'
+           size: ($size | tonumber? // 0), files: ($count | tonumber? // 0), added: ($added | tonumber? // 0), front: ($front | picture), back: ($back | picture)}'
 }
 
 # Accent color of the page, from the theme
@@ -118,9 +142,17 @@ _gallery_accent() {
     esac
 }
 
+# Can the page be saved in library $1? Not over a file of that name that is not ours.
+_gallery_can_save_in() {
+    local page="$1/$GALLERY_PAGE" try
+    [[ ! -e "$page" ]] || head -n 12 "$page" 2>/dev/null | grep -q '<title>Poster wall</title>' || return 1
+    try="$(mktemp "$1/.vmgr-page.XXXXXX" 2>/dev/null)" || return 1
+    rm -f -- "$try"
+}
+
 # Build the page for the library at $1. Leaves its path in GALLERY_FILE.
 library_gallery() {
-    local work cache out i=0 total movies
+    local work cache out i=0 total movies GALLERY_LINKED=false shown
     MOVIE_ROOT="$(cd "$1" 2>/dev/null && pwd)" || { log_error "Folder not found: $1"; return 1; }
     command -v jq >/dev/null 2>&1 || { log_error "This needs jq (sudo apt install jq)"; return 1; }
     GALLERY_FILE=""
@@ -132,7 +164,13 @@ library_gallery() {
     work="$(mktemp -d)" || return 1
     log_info "Building the poster wall: $(plural "$total" movie) in $MOVIE_ROOT"
     local base n k
-    base="$(_gallery_url "$MOVIE_ROOT")"; base="${base%/}"
+    if _gallery_can_save_in "$MOVIE_ROOT"; then
+        # links from the page's own folder work on any computer, whatever its drive letter
+        GALLERY_LINKED=true; base="."
+    else
+        log_info "The page cannot be saved in $MOVIE_ROOT, so it goes in $out"
+        base="$(_gallery_url "$MOVIE_ROOT")"; base="${base%/}"
+    fi
     # four at a time
     while (( i < total )); do
         ui_progress "$i" "$total" "Hanging posters" "${MOVIE_DIRS[$i]##*/}"
@@ -147,7 +185,8 @@ library_gallery() {
     _gallery_json "$base" < "$work/lines" > "$work/movies"
     [[ -s "$work/movies" ]] || { rm -rf -- "$work"; log_error "Nothing could be read in $MOVIE_ROOT"; return 1; }
     progress_break
-    out="$out/$(_undo_slug "${MOVIE_ROOT##*/}").html"
+    if [[ "$GALLERY_LINKED" == true ]]; then out="${MOVIE_ROOT%/}/$GALLERY_PAGE"
+    else out="$out/$(_undo_slug "${MOVIE_ROOT##*/}").html"; fi
     {
         _gallery_page_top | sed "s/@ACCENT@/$(_gallery_accent)/"
         # "<" is escaped, so nothing in a title or plot can end the script block
@@ -157,13 +196,15 @@ library_gallery() {
             printf ']}\n'
         } | tr -d '\r' | sed 's/</\\u003c/g'
         _gallery_page_bottom
-    } > "$work/page" && mv -f -- "$work/page" "$out" || { rm -rf -- "$work"; log_error "Could not write $out"; return 1; }
+    } > "$work/page" && mv -f -- "$work/page" "$out" 2>/dev/null || { rm -rf -- "$work"; log_error "Could not write $out"; return 1; }
     movies="$(wc -l < "$work/movies" | tr -d ' ')"
     rm -rf -- "$work"
     GALLERY_FILE="$out"
     STATS[gallery_movies]=$movies
     (( movies < total )) && log_warning "$(plural $(( total - movies )) movie) could not be read and is not on the wall"
-    log_success "Poster wall ready: $out"
+    shown="$out"
+    command -v wslpath >/dev/null 2>&1 && shown="$(_gallery_windows_path "$out")"
+    log_success "Poster wall ready: ${shown:-$out}"
     return 0
 }
 
@@ -172,7 +213,7 @@ gallery_open() {
     local file="${1:-$GALLERY_FILE}"
     [[ -s "$file" ]] || return 1
     if command -v wslpath >/dev/null 2>&1 && command -v explorer.exe >/dev/null 2>&1; then
-        explorer.exe "$(wslpath -w "$file")" >/dev/null 2>&1 &
+        explorer.exe "$(_gallery_windows_path "$file")" >/dev/null 2>&1 &
         return 0
     fi
     _reddit_open_url "$file" || { log_info "Open this file in your browser: $file"; return 1; }
@@ -224,7 +265,9 @@ dialog::backdrop { background: rgb(5 4 8 / .82); }
 .names button { padding: 4px 11px; border: 1px solid var(--line); border-radius: 99px; background: none; cursor: pointer; font-size: 14px; }
 .names button:hover { border-color: var(--accent); color: var(--accent); }
 .go { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px; }
-.go a { padding: 9px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--ink); }
+.go a, .go button { padding: 9px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); color: var(--ink); }
+.go button { background: none; cursor: pointer; }
+.go textarea { position: fixed; opacity: 0; }
 .go a:first-child { background: var(--accent); border-color: var(--accent); color: #0c0b10; }
 .path { font: 13px/1.5 ui-monospace, Consolas, monospace; color: var(--soft); overflow-wrap: anywhere; }
 #close { position: absolute; top: 14px; right: 14px; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: var(--ground); cursor: pointer; }
@@ -310,13 +353,34 @@ _gallery_page_bottom() {
     b.addEventListener('click', () => { ['studio', 'cast', 'tag'].forEach(k => $(k).value = ''); $('q').value = ''; $(id).value = v; $('card').close(); draw(); scrollTo(0, 0); });
     return b;
   }))] : [];
+  // the path of a link as File Explorer (or a file manager) takes it: L:\\Films\\One
+  const pathOf = href => {
+    const u = new URL(href, location.href), p = decodeURIComponent(u.pathname);
+    if (/^\/[A-Za-z]:/.test(p)) return p.slice(1).replace(/\//g, '\\');
+    if (u.host || p.startsWith('//')) return '\\\\' + (u.host + p).replace(/^\/+/, '').replace(/\//g, '\\');
+    return p;
+  };
+  const copyPath = async (button, text) => {
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; } catch {
+      // older way, for browsers that keep the clipboard from local pages
+      const box = make('textarea', { value: text }); button.after(box); box.select();
+      try { done = document.execCommand('copy'); } catch {}
+      box.remove(); button.focus();
+    }
+    if (!done) { prompt('Copy this path:', text); return; }
+    button.textContent = 'Copied';
+    setTimeout(() => button.textContent = 'Copy path', 1500);
+  };
   const open = m => {
+    const copy = make('button', { type: 'button', textContent: 'Copy path', title: 'Copy the folder, to paste in File Explorer' });
+    copy.addEventListener('click', () => copyPath(copy, pathOf(m.folderUrl)));
     const pics = make('div', { className: 'pictures' }, ...[m.front, m.back].filter(Boolean).map((src, i) => make('img', { src, alt: i ? 'Back cover' : 'Front cover' })));
     if (!m.front) pics.append(make('div', { className: 'poster' }, make('span', { textContent: m.title })));
     $('sheet').replaceChildren(pics, make('div', {},
       make('h2', { id: 'card-title', textContent: m.title }),
       make('p', { className: 'soft', textContent: [m.year, m.studio, m.minutes ? time(m.minutes) : '', size(m.size), m.files > 1 ? m.files + ' videos' : ''].filter(Boolean).join(' · ') }),
-      make('div', { className: 'go' }, make('a', { href: m.url, target: '_blank', rel: 'noopener', textContent: 'Play' }), make('a', { href: m.folderUrl, target: '_blank', rel: 'noopener', textContent: 'Open folder' })),
+      make('div', { className: 'go' }, make('a', { href: m.url, target: '_blank', rel: 'noopener', textContent: 'Play' }), make('a', { href: m.folderUrl, target: '_blank', rel: 'noopener', textContent: 'Open folder' }), copy),
       ...(m.plot ? [make('p', { textContent: m.plot })] : []),
       ...names('Cast', m.cast, 'cast'), ...names('Studio', m.studio ? [m.studio] : [], 'studio'), ...names('Tags', m.tags, 'tag'),
       ...(m.directors.length ? [make('p', { className: 'soft', textContent: 'Directed by ' + m.directors.join(', ') })] : []),

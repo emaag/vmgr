@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The movie picker shows real cover pictures in terminals that support sixel (such as Windows Terminal 1.22 and later) when `img2sixel` is installed; `V` shows them larger. Elsewhere covers are still drawn with characters, now in full color in Windows Terminal.
 
 ### Fixed
+- The poster wall is saved in the library folder (`L:\Films\Poster wall.html`) instead of inside WSL, and its Play and Open folder links work for libraries on a mapped network drive. It links to the covers instead of holding copies, so a large library no longer makes a page of 100 MB. **Copy path** copies a movie's folder, to paste in File Explorer.
 - The folder browser keeps responding on slow network drives: previews are read in the background, and each folder is read once instead of twice.
 - Renaming names written with underscores: `studio_some_long_title.mp4` became `[Studio_some_long_title].mp4`, with the whole name as the studio. Only the first word is the tag now, and renaming again repairs names made that way. `--tidy` also drops a leading video site.
 - Renaming a video renames its subtitles too (`name.srt`, `name.en.srt`, `name_EN.vtt`), so players still find them. Undo puts both back. Flattening a folder moves them up with the video.

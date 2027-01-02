@@ -447,8 +447,9 @@ shows the possible movies when it is unclear.
 | `health <dir>` | Lists videos that cannot be read or are cut short, unfinished downloads, low resolution, likely duplicates, and missing covers, details and subtitles. Changes nothing; the full list is saved in `~/.video-manager-logs/health-reports` |
 | `gallery <dir>` | Builds the poster wall: one web page with every cover, details, search and filters. `--open` shows it |
 
-The poster wall is saved in `~/.video-manager-logs/gallery` with small copies of the covers inside it, so it works
-offline. **Blur covers** hides the pictures. Build it again after adding movies; covers it has seen before are quick.
+The poster wall is saved in the library folder itself, as `Poster wall.html`. It points at the covers and videos there, so it
+is small and also works from another computer that can open the folder. If that folder cannot be written to, the page goes in
+`~/.video-manager-logs/gallery` with small copies of the covers inside it. **Blur covers** hides the pictures. Build it again after adding movies.
 
 Choose **My library folder** (`M`) in the Movie Library to see its movies, size, covers and details on the main menu.
 
