@@ -67,6 +67,7 @@ load_module "movies.sh"
 load_module "health.sh"
 load_module "junk.sh"
 load_module "photos.sh"
+load_module "sort.sh"
 load_module "music.sh"
 load_module "plan.sh"
 load_module "auto.sh"
@@ -218,6 +219,9 @@ ${COLOR_BOLD}COMMANDS:${COLOR_RESET}
                             --apply, turn them (Undo puts the originals back).
                             --look also checks the pictures themselves, with a
                             model that runs on this computer
+    sort <dir>              Sort new videos into folders you have: by star, then by
+                            studio. --stars <dir> and --studios <dir> say where (the
+                            menu remembers them); --apply moves, Undo puts back
     music <dir>             Organize audio files into Artist/Album folders from their
                             tags (report only; --apply moves, Undo restores)
     auto <dir>              Unattended pipeline for a drive that drops: resume pending
@@ -534,6 +538,12 @@ parse_arguments() {
                 JUNK_INCLUDE_PARTIAL=true
                 shift
                 ;;
+            --stars|--studios)
+                if [[ -z "${2:-}" ]]; then log_error "$1 needs a folder"; exit 1; fi
+                if [[ "$1" == --stars ]]; then SORT_STARS="$(validate_directory "$2")" || exit 1
+                else SORT_STUDIOS="$(validate_directory "$2")" || exit 1; fi
+                shift 2
+                ;;
             --look)
                 PHOTO_LOOK=true
                 shift
@@ -848,7 +858,7 @@ parse_arguments() {
                     shift
                 fi
                 ;;
-            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
+            rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|sort|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|batch|catalog)
                 command="$1"
                 shift
                 if [[ -n "$1" && "$1" != -* ]]; then
@@ -869,7 +879,7 @@ parse_arguments() {
                 # --undo-organize must stop them, not be ignored
                 if [[ -z "$directory" && "$1" != -* ]]; then
                     case "$command" in
-                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
+                        rename|flatten|cleanup|duplicates|similar|covers|movie-info|movie-rename|health|gallery|junk|photos|sort|music|music-plan|rename-plan|flatten-plan|plan-apply|auto|subtitles|workflow-new|workflow-clean|catalog|new-movie)
                             directory="$1"
                             shift
                             continue
@@ -950,6 +960,15 @@ parse_arguments() {
             start_operation "Clean Junk Files"
             clean_junk "$directory" "${JUNK_APPLY:-false}"
             end_operation
+            ;;
+        sort)
+            local sort_rc=0
+            start_operation "Sort New Videos"
+            # given folders count alone; otherwise the ones chosen in the menu
+            [[ -n "${SORT_STARS:-}${SORT_STUDIOS:-}" ]] || { SORT_STARS="$(ui_pref sort_stars)"; SORT_STUDIOS="$(ui_pref sort_studios)"; }
+            sort_incoming "$directory" "${SORT_STARS:-}" "${SORT_STUDIOS:-}" "${JUNK_APPLY:-false}" || sort_rc=$?
+            end_operation
+            (( sort_rc == 0 )) || exit "$sort_rc"
             ;;
         photos)
             local photos_rc=0

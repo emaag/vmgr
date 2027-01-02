@@ -93,6 +93,7 @@ show_single_operations_menu() {
     ui_section "More"
     ui_item 7 "Batch Processing" "Several folders at once ${SYMBOL_ARROW}"
     ui_item 8 "Automated Workflows" "Clean up a collection ${SYMBOL_ARROW}"
+    ui_item 9 "Sort New Videos" "Into your star and studio folders ${SYMBOL_ARROW}"
     echo ""
     ui_item R "Rename Options" "Pattern, dates, tidy ${SYMBOL_ARROW}"
     ui_item_toggle D "Toggle Dry Run" "$DRY_RUN"
@@ -831,6 +832,7 @@ _handle_single_operations_choice() {
             handle_workflows
             return 0
             ;;
+        9) run_menu_loop show_sort_menu _handle_sort_choice true; return 0 ;;
         r|R)
             handle_rename_options
             return 0
@@ -847,6 +849,52 @@ _handle_single_operations_choice() {
 # Handle single operations (using generic menu loop)
 handle_single_operations() {
     run_menu_loop show_single_operations_menu _handle_single_operations_choice true
+}
+
+# Sorting new videos into folders that exist already (lib/sort.sh)
+show_sort_menu() {
+    local key path
+    show_header
+    ui_title "SORT NEW VIDEOS"
+    ui_item 1 "Sort now" "Shows the list, then asks"
+    echo ""
+    ui_section "Folders"
+    for key in "2 incoming New videos in" "3 stars Stars, one folder each" "4 studios Studios, one folder each"; do
+        path="$(ui_pref "sort_$(cut -d' ' -f2 <<< "$key")")"
+        ui_item "${key%% *}" "$(cut -d' ' -f3- <<< "$key")" "${path:-not chosen}"
+    done
+    printf '\n  %sStars come first; a video with no star you have goes by studio.%s\n\n' "$UI_DIM" "$COLOR_RESET"
+    ui_item_toggle D "Toggle Dry Run" "$DRY_RUN"
+    echo ""
+    ui_item B "Back" "" back
+    ui_prompt
+}
+
+_handle_sort_choice() {
+    local name saved="${TARGET_FOLDER:-}" start
+    case "$1" in
+        1)
+            if [[ -z "$(ui_pref sort_incoming)" || -z "$(ui_pref sort_stars)$(ui_pref sort_studios)" ]]; then
+                log_info "First choose the folder with new videos (2), and where your stars (3) or studios (4) are"
+                ui_pause; return 0
+            fi
+            start_operation "Sort New Videos"
+            sort_incoming "$(ui_pref sort_incoming)" "$(ui_pref sort_stars)" "$(ui_pref sort_studios)" true true
+            end_operation
+            ui_pause
+            return 0
+            ;;
+        2|3|4)
+            case "$1" in 2) name=incoming ;; 3) name=stars ;; *) name=studios ;; esac
+            start="$(ui_pref "sort_$name")"
+            browse_directory "${start:-$saved}" && ui_pref_set "sort_$name" "$TARGET_FOLDER"
+            TARGET_FOLDER="$saved"
+            return 0
+            ;;
+        d|D) toggle_flag_with_log DRY_RUN "Dry run mode"; return 0 ;;
+        b|B) return 1 ;;
+        *) return 2 ;;
+    esac
 }
 
 # Choice handler for image operations menu

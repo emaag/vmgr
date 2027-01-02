@@ -18,7 +18,8 @@
 
 # ── Preferences ──────────────────────────────────────────────────────────────
 # How vmgr looks is remembered on its own, apart from the settings profiles:
-# theme, covers (on/off), rounded (on/off) and library (the folder the home screen describes).
+# theme, covers (on/off), rounded (on/off), library (the folder the home screen describes) and
+# sort_incoming, sort_stars, sort_studios (where Sort New Videos works).
 UI_PREFS_FILE="${UI_PREFS_FILE:-$HOME/.config/vmgr/look}"
 
 # ui_pref KEY: print a saved preference

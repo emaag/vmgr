@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover fetching stops completely when ThePornDB refuses or limits requests.
 
 ### Added
+- **Sort New Videos** (File Operations, 9; or `vmgr sort <folder>`): moves new videos into the folders you have, by star first and then by studio. It lists them and asks first, matches whole names only, never overwrites, and Undo puts everything back. More than 5 videos of one star or studio without a folder get one among the new videos, and a video that is there already goes to `dupes`.
 - **Rounded corners** (Settings, Colour theme, R): highlights and keys get round ends. Off by default, because the font needs the shapes; Nerd Fonts and Windows Terminal have them.
 - **Fix Sideways Photos** (File Operations, Image Operations, 6; or `vmgr photos <folder>`): finds JPG photos whose camera note says they are sideways and turns the picture itself, without loss of quality when `jpegtran` is installed. Undo puts the originals back.
 - Fix Sideways Photos can also look at the pictures themselves (`vmgr photos <folder> --look`), for photos whose note is missing or wrong. A model that runs on your own computer (downloaded once, 77 MB) says which way is up. A page shows the photos as they would look, you can leave some out, and doubtful ones are left alone. Needs `python3` with `onnxruntime`. Checking the notes is much faster on network drives.
