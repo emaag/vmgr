@@ -52,6 +52,7 @@ _vmgr_completion() {
         --junk-ext
         --junk-partial
         --apply
+        --look
         --cover-name
         --make-covers
         --fetch-covers

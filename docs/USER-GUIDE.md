@@ -518,7 +518,7 @@ subfolders). If the folder only contains subfolders of videos, the prompt says s
 **[3] Fix Bracket Spacing**: only `]word` → `] word`
 **[4] Flatten Directory**: moves every video from the subfolders up into the folder (name conflicts get a `(1)` suffix)
 **[5] Full Cleanup**: rename, then a duplicate report
-**[6] Image Operations**: convert JPEG/PNG/WebP/HEIC (or all) to JPG; needs ImageMagick; has its own Recursive and Dry run toggles. **Fix Sideways Photos** turns JPGs whose camera note says they are sideways (needs `exiftool`; `jpegtran` keeps full quality), shows the list first, and keeps the originals in the trash for Undo. Photos without such a note are not found
+**[6] Image Operations**: convert JPEG/PNG/WebP/HEIC (or all) to JPG; needs ImageMagick; has its own Recursive and Dry run toggles. **Fix Sideways Photos** turns JPGs whose camera note says they are sideways (needs `exiftool`; `jpegtran` keeps full quality), shows the list first, and keeps the originals in the trash for Undo. For photos whose note is missing or wrong it offers to look at the pictures themselves, with a model that runs on your computer (2 to 3 seconds per photo; needs `python3` with `onnxruntime`). Check the page it opens before you agree, and check the photos before you empty the trash: `--look --apply` on the command line turns them without asking
 **[7] Batch Processing**: the same operations over several folders (below)
 **[8] Automated Workflows**: multi-step clean-ups (below)
 **[D] Toggle Dry Run**: the header shows the state

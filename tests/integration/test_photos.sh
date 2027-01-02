@@ -16,6 +16,24 @@ test_photos_says_what_is_missing() {
     assert_contains "exiftool is needed" "$out" "photos: says exiftool is missing"
 }
 
+test_photos_rule_for_turning() {
+    command -v python3 >/dev/null 2>&1 || return 0
+    local out
+    # the rule itself needs neither numpy nor the model
+    out="$(PYTHONDONTWRITEBYTECODE=1 python3 - "$VMGR_ROOT/lib" <<'PY'
+import sys
+from unittest.mock import MagicMock
+sys.modules["numpy"] = sys.modules["onnxruntime"] = MagicMock()
+sys.path.insert(0, sys.argv[1])
+from photo_look import decide
+L, O, R = ("left", .92), ("ok", .92), ("right", .92)
+for looks in ([O], [("ok", .5)], [("ok", .5)] * 4, [L], [L] * 3, [L] * 4, [L, R], [L, L, L, O], [("ok", .5), L], [L, ("left", .7)]):
+    print(decide(looks), end=" ")
+PY
+)"
+    assert_equals "ok None ok None None left unsure unsure unsure unsure " "$out" "look rule: one clear look for upright, four clear and the same for a turn"
+}
+
 if ! command -v exiftool >/dev/null 2>&1 || ! command -v convert >/dev/null 2>&1 || on_windows_shell; then
     return 0 2>/dev/null || exit 0
 fi
@@ -103,6 +121,70 @@ test_photos_damaged_photo_is_left() {
     assert_equals "$before" "$(cksum < "$D/cut.jpg")" "photos: a damaged photo is left as it was"
     assert_equals "1" "$rc" "photos: and it is reported"
     assert_equals "cut.jpg" "$(ls -A "$D" | grep -v sub)" "photos: no leftovers"
+    _teardown
+}
+
+# Stand-in for the model: FAKE holds "INDEX VERDICT" pairs, one per line
+_fake_look() {
+    PHOTO_PREVIEW_DIR="$TEST_TMPDIR/check"; PHOTO_MODEL="$TEST_TMPDIR/model"; echo x > "$PHOTO_MODEL"
+    _photo_find_python() { PHOTO_PYTHON=_fake_python; }
+    _fake_python() { cat > /dev/null; tr ' ' '\t' <<< "$FAKE"; }
+    gallery_open() { OPENED="$1"; }
+}
+
+test_photos_look_turns_what_the_model_says() {
+    _setup; _fake_look
+    local n before; for n in a b c d e; do _photo "$D/$n.jpg" 1; done
+    _photo "$D/f.jpg" 6
+    before="$(cat "$D/a.jpg" "$D/e.jpg" | cksum)"
+    FAKE=$'0 ok\n1 right\n2 left\n3 down\n4 unsure'
+    turn_sideways_photos "$D" true false false true > "$TEST_TMPDIR/out" 2>&1
+    assert_equals "32x64 red" "$(_look "$D/b.jpg")" "look: turned right, though its note says upright"
+    assert_equals "32x64 blue" "$(_look "$D/c.jpg")" "look: turned left"
+    assert_equals "64x32 blue" "$(_look "$D/d.jpg")" "look: turned upside down"
+    assert_equals "32x64 red" "$(_look "$D/f.jpg")" "look: the one with a note is turned once"
+    assert_equals "$before" "$(cat "$D/a.jpg" "$D/e.jpg" | cksum)" "look: upright and unsure photos untouched"
+    assert_contains "3 photos to turn, 1 unsure one left alone" "$(cat "$TEST_TMPDIR/out")" "look: says what it found"
+    UNDO_CURRENT_LOG=""; undo_last_operation >/dev/null 2>&1
+    assert_equals "64x32 red" "$(_look "$D/b.jpg")" "look: undo brings them back"
+    _teardown
+}
+
+test_photos_look_leaves_out_numbers() {
+    _setup; _fake_look
+    local n; for n in a b c; do _photo "$D/$n.jpg" 1; done
+    FAKE=$'0 right\n1 right\n2 right'
+    ask_yes_no() { return 0; }
+    ui_ask() { printf -v "$1" '%s' "2, 9"; }
+    OPENED=""; turn_sideways_photos "$D" true false true >/dev/null 2>&1
+    assert_contains "index.html" "$OPENED" "look: the page opens before anything is turned"
+    assert_equals "32x64 red" "$(_look "$D/a.jpg")" "look: number 1 is turned"
+    assert_equals "64x32 red" "$(_look "$D/b.jpg")" "look: number 2 is left alone"
+    assert_equals "32x64 red" "$(_look "$D/c.jpg")" "look: number 3 is turned"
+    assert_equals "no" "$([[ -e "$PHOTO_PREVIEW_DIR" ]] && echo yes || echo no)" "look: the small copies are removed"
+    _teardown
+}
+
+test_photos_look_that_stops_changes_nothing() {
+    _setup; _fake_look
+    local rc=0; _photo "$D/a.jpg" 1; _photo "$D/b.jpg" 1
+    FAKE=$'0 right'
+    turn_sideways_photos "$D" true false false true >/dev/null 2>&1 || rc=$?
+    assert_equals "1|64x32 red" "$rc|$(_look "$D/a.jpg")" "look: stopped halfway, nothing is turned"
+    FAKE=$'0 right\n1 ok'; DRY_RUN=true
+    turn_sideways_photos "$D" true false false true >/dev/null 2>&1; DRY_RUN=false
+    assert_equals "64x32 red" "$(_look "$D/a.jpg")" "look: a dry run turns nothing"
+    _teardown
+}
+
+test_photos_wrong_model_is_not_kept() {
+    _setup
+    PHOTO_MODEL="$TEST_TMPDIR/m/model.onnx"
+    local rc=0
+    curl() { while [[ "$1" != -o ]]; do shift; done; echo bad > "$2"; }
+    _photo_get_model false >/dev/null 2>&1 || rc=$?
+    unset -f curl
+    assert_equals "1|" "$rc|$(ls "$TEST_TMPDIR/m")" "look: a model that is not the expected file is thrown away"
     _teardown
 }
 
