@@ -703,16 +703,12 @@ _show_new_names() {
 get_directory_input() {
     local key
     if [[ -n "${TARGET_FOLDER:-}" && -d "$TARGET_FOLDER" && -t 0 && -t 1 ]]; then
-        printf '\n  %sFolder%s  %s\n  ' "$UI_DIM" "$COLOR_RESET" "$TARGET_FOLDER"
-        ui_hint_line Enter "use it" C "choose another" Esc "cancel"
-        while true; do
-            _browser_read_key key || return 1
-            case "$key" in
-                ENTER|y|Y) printf '\n'; return 0 ;;
-                ESC|LEFT|q|Q|b|B|n|N) return 1 ;;
-                c|C) break ;;
-            esac
-        done
+        printf '\n  %sFolder%s  %s\n' "$UI_DIM" "$COLOR_RESET" "$TARGET_FOLDER"
+        ui_choose key 0 Y "use it" C "choose another" Esc "cancel" || return 1
+        case "$key" in
+            Y)   return 0 ;;
+            Esc) return 1 ;;
+        esac
     fi
     browse_directory
 }
@@ -1384,6 +1380,7 @@ _handle_subtitle_configure() {
 
 # Configure advanced subtitle settings (GPU, parallel, toggles, filters)
 _handle_subtitle_advanced() {
+    _draw_advanced_picker() {
     show_screen "Advanced Subtitle Settings"
 
     ui_item_toggle 1 "Toggle GPU Acceleration" "$SUBTITLE_USE_GPU"
@@ -1397,14 +1394,19 @@ _handle_subtitle_advanced() {
     ui_item_toggle 7 "Toggle Recursive Mode" "$SUBTITLE_RECURSIVE"
     ui_item 8 "Set Max Depth" "now: $SUBTITLE_MAX_DEPTH"
     ui_item 9 "Set Max Files" "now: $SUBTITLE_MAX_FILES"
-    ui_item 10 "Configure Filters & Selection"
+    ui_item F "Configure Filters & Selection"
     echo ""
     ui_section "Quiet Videos"
-    ui_item_toggle 11 "Listen for soft speech" "$SUBTITLE_SENSITIVE"
+    ui_item_toggle S "Listen for soft speech" "$SUBTITLE_SENSITIVE"
     echo ""
-    ui_ask adv_choice "Select option (or Enter to skip)"
+    ui_item B "Back" "" back
+    ui_prompt
+    }
+    local adv_choice
+    ui_pick adv_choice _draw_advanced_picker || return 0
 
     case "$adv_choice" in
+        ESC|b|B|q|Q) return 0 ;;
         1)
             if [[ "$SUBTITLE_USE_GPU" == true ]]; then
                 SUBTITLE_USE_GPU=false
@@ -1471,7 +1473,7 @@ _handle_subtitle_advanced() {
                 log_error "Invalid number. Must be 1-10000"
             fi
             ;;
-        11)
+        s|S|11)
             if [[ "$SUBTITLE_SENSITIVE" == true ]]; then
                 SUBTITLE_SENSITIVE=false
                 log_success "Soft speech: off"
@@ -1481,8 +1483,9 @@ _handle_subtitle_advanced() {
                 log_info "Finds more lines in quiet videos, but adds some wrong ones in noisy scenes"
             fi
             ;;
-        10)
+        f|F|10)
             # Filters & Selection submenu
+            _draw_sub_filter_picker() {
             show_screen "Advanced Filters & Selection"
             ui_section "Current Filters"
             ui_kv "Min Size" "${SUBTITLE_MIN_SIZE_MB} MB"
@@ -1504,9 +1507,14 @@ _handle_subtitle_advanced() {
             ui_item 8 "Manage Skip Patterns"
             ui_item 9 "Reset All Filters to Default"
             echo ""
-            ui_ask filter_choice "Select option"
+            ui_item B "Back" "" back
+            ui_prompt
+            }
+            local filter_choice
+            ui_pick filter_choice _draw_sub_filter_picker || return 0
 
             case "$filter_choice" in
+                ESC|b|B|q|Q) return 0 ;;
                 1)
                     ui_ask min_size "Enter minimum file size in MB (0=no limit)"
                     if [[ $min_size -ge 0 ]]; then
@@ -1834,6 +1842,7 @@ _handle_catalog_choice() {
             ;;
         7)
             # Catalog settings
+            _draw_catalog_settings_picker() {
             show_screen "Catalog Settings"
             ui_section "Media Types to Catalog"
             print_toggle_setting "Videos" "$CATALOG_VIDEOS"
@@ -1852,9 +1861,14 @@ _handle_catalog_choice() {
             ui_item 5 "Toggle Include Hash"
             ui_item 6 "Set Offline Retention Days"
             echo ""
-            ui_ask setting_choice "Select option (or Enter to skip)"
+            ui_item B "Back" "" back
+            ui_prompt
+            }
+            local setting_choice
+            ui_pick setting_choice _draw_catalog_settings_picker || return 0
 
             case "$setting_choice" in
+                ESC|b|B|q|Q) return 0 ;;
                 1)
                     CATALOG_VIDEOS=$([[ "$CATALOG_VIDEOS" == true ]] && echo "false" || echo "true")
                     log_success "Video cataloging: $CATALOG_VIDEOS"

@@ -198,25 +198,36 @@ _browser_pick_recent() {
     local -a recent=()
     mapfile -t recent < <(browser_recent_list)
 
-    printf '\033[H\033[J' >&2
-    echo -e "${COLOR_BOLD}${COLOR_YELLOW}RECENT DIRECTORIES${COLOR_RESET}" >&2
-    echo "" >&2
-    if [[ ${#recent[@]} -eq 0 ]]; then
-        echo "  (none yet)" >&2
-    else
-        local i
-        for (( i = 0; i < ${#recent[@]} && i < 9; i++ )); do
-            echo -e "  ${COLOR_BRIGHT_GREEN}[$(( i + 1 ))]${COLOR_RESET} ${recent[$i]}" >&2
-        done
-    fi
-    echo "" >&2
-    echo -e "  Press a number to jump there, any other key to go back" >&2
-
-    local key
-    _browser_read_key key || return 0
-    if [[ "$key" =~ ^[1-9]$ ]] && (( key <= ${#recent[@]} )); then
-        echo "${recent[$(( key - 1 ))]}"
-    fi
+    local i key at=0 count=${#recent[@]}
+    (( count > 9 )) && count=9
+    while true; do
+        {
+            printf '\033[H\033[J'
+            echo -e "${COLOR_BOLD}${COLOR_YELLOW}RECENT DIRECTORIES${COLOR_RESET}"
+            echo ""
+            (( count == 0 )) && echo "  (none yet)"
+            for (( i = 0; i < count; i++ )); do
+                if (( i == at )); then
+                    printf '%s %s[%d] %s %s\n' "${UI_PROMPT:->}" "${UI_CHIP:-}" $(( i + 1 )) "${recent[$i]}" "$COLOR_RESET"
+                else
+                    printf '  %s[%d]%s %s\n' "$COLOR_BRIGHT_GREEN" $(( i + 1 )) "$COLOR_RESET" "${recent[$i]}"
+                fi
+            done
+            echo ""
+            echo "  Arrows and Enter, or a number, to jump there; any other key to go back"
+        } >&2
+        _browser_read_key key || return 0
+        (( count > 0 )) || return 0
+        case "$key" in
+            UP)   at=$(( (at + count - 1) % count )) ;;
+            DOWN) at=$(( (at + 1) % count )) ;;
+            HOME) at=0 ;;
+            END)  at=$(( count - 1 )) ;;
+            ENTER|RIGHT) echo "${recent[$at]}"; return 0 ;;
+            [1-9]) (( key <= count )) && echo "${recent[$(( key - 1 ))]}"; return 0 ;;
+            *) return 0 ;;
+        esac
+    done
 }
 
 # Pad $1 with spaces to $2 characters (printf widths count bytes, not

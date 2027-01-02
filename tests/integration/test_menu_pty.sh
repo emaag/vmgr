@@ -246,6 +246,52 @@ test_pty_menu_arrows_choose() {
     _teardown
 }
 
+# A folder with one video to rename, already chosen in the menu: F, S. Then File Operations
+_setup_rename_folder() {
+    _setup
+    mkdir -p "$TEST_TMPDIR/Videos"
+    touch "$TEST_TMPDIR/Videos/studio name.mp4"
+    OPEN='fs11'
+}
+
+test_pty_folder_prompt_takes_arrows() {
+    _setup_rename_folder
+    assert_equals "1" "$(DRV_FIND='How names will change' _drive "$OPEN"'\r')" "folder prompt: Enter uses the folder"
+    assert_equals "0" "$(DRV_FIND='How names will change' _drive "$OPEN"'\x1b[C\x1b[C\r')" "folder prompt: Right twice and Enter cancels"
+    assert_equals "1" "$(DRV_FIND='How names will change' _drive "$OPEN"'\x1b[C\x1b[D\r')" "folder prompt: Left goes back to the first choice"
+    assert_equals "0" "$(DRV_FIND='How names will change' _drive "$OPEN"'q')" "folder prompt: Q still cancels"
+    assert_equals "1" "$(DRV_FIND='How names will change' _drive "$OPEN"'\x1b[C\rs')" "folder prompt: Right and Enter opens the browser"
+    _teardown
+}
+
+test_pty_yes_no_takes_arrows() {
+    _setup_rename_folder
+    _drive "$OPEN"'\r\r' >/dev/null
+    assert_file_exists "$TEST_TMPDIR/Videos/studio name.mp4" "yes/no: Enter alone means no"
+    _drive "$OPEN"'\r\x1b[D\x1b[C\r' >/dev/null
+    assert_file_exists "$TEST_TMPDIR/Videos/studio name.mp4" "yes/no: back on No means no"
+    _drive "$OPEN"'\r\x1b[D\r' >/dev/null
+    assert_file_exists "$TEST_TMPDIR/Videos/[Studio] name.mp4" "yes/no: Left and Enter means yes"
+    _teardown
+}
+
+test_pty_advanced_subtitle_settings_take_arrows() {
+    _setup
+    # Up from the first item is Back, Up again is soft speech
+    assert_equals "1" "$(DRV_FIND='Soft speech: on' _drive '24\x1b[A\x1b[A\r')" "advanced settings: arrows choose"
+    assert_equals "1" "$(DRV_FIND='Soft speech: on' _drive '24s')" "advanced settings: and so does the key"
+    assert_matches '^[1-9]' "$(DRV_FIND='Current Filters' _drive '24f')" "advanced settings: F opens the filters"
+    _teardown
+}
+
+test_pty_batch_folders_take_arrows() {
+    _setup_rename_folder
+    # Enter adds a folder (the browser opens, S takes it); Enter again runs the list
+    assert_equals "1" "$(DRV_FIND='Folders to process (1)' _drive '171\rs')" "batch: Enter adds the first folder"
+    assert_equals "0" "$(DRV_FIND='Folders to process (1)' _drive '171\x1b[A\rs')" "batch: Up and Enter cancels"
+    _teardown
+}
+
 test_pty_menu_keeps_its_place() {
     _setup
     # open Utilities by key, go back, Enter opens it again

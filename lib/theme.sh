@@ -668,39 +668,122 @@ ui_ask_secret() {
     fi
 }
 
+# Read one key into $1: UP DOWN LEFT RIGHT HOME END ENTER ESC OTHER, or the character.
+# Returns 1 at end of input.
+_ui_read_key() {
+    local _uk _us="" _uc
+    IFS= read -rsn1 _uk || return 1
+    case "$_uk" in
+        '') _uk=ENTER ;;
+        $'\033')
+            if IFS= read -rsn1 -t 0.05 _uc; then
+                while IFS= read -rsn1 -t 0.05 _uc; do
+                    _us+="$_uc"
+                    [[ "$_uc" == [A-Za-z~] ]] && break
+                done
+                case "$_us" in
+                    A) _uk=UP ;; B) _uk=DOWN ;; C) _uk=RIGHT ;; D) _uk=LEFT ;;
+                    H|1~|7~) _uk=HOME ;; F|4~|8~) _uk=END ;;
+                    *) _uk=OTHER ;;
+                esac
+            else
+                _uk=ESC
+            fi
+            ;;
+    esac
+    printf -v "$1" '%s' "$_uk"
+}
+
+# Print the choices of ui_choose, which owns the variables used here.
+_ui_choose_paint() {
+    local i key label out="" sep="" eol=$'\033[K'
+    (( dumb )) && eol=""
+    for (( i = 0; i < count; i++ )); do
+        key="${choices[$(( i * 2 ))]}"; label="${choices[$(( i * 2 + 1 ))]}"
+        out+="$sep"
+        if (( i != at )); then out+=" ${UI_ACCENT}${key}${COLOR_RESET} ${UI_DIM}${label}${COLOR_RESET} "
+        elif [[ -n "$UI_CHIP" ]]; then out+="${UI_CHIP} ${key} ${label} ${COLOR_RESET}"
+        else out+="[${key} ${label}]"; fi
+        if (( stacked )); then sep="$eol"$'\n '; else sep=" "; fi
+    done
+    if (( dumb )); then
+        (( painted )) && printf '\n'
+        printf ' %s' "$out"
+    else
+        (( painted && stacked )) && printf '\033[%dA' $(( count - 1 ))
+        printf '\r\033[?7l %s%s\033[?7h' "$out" "$eol"
+    fi
+    painted=1
+}
+
+# ui_choose VAR START KEY LABEL [KEY LABEL ...]: a row of choices on a terminal. The
+# arrows, Home and End move the highlight (it starts on number START, from 0), Enter
+# and Space take the highlighted one, and a choice's own key takes it directly. VAR
+# gets the KEY; Esc gives "Esc". Other keys do nothing, unless there is a choice named
+# "Enter": that one stands for any other key. Q and B also cancel when there is a choice
+# named "Esc". Too wide a row becomes a list. Returns 1
+# at end of input.
+ui_choose() {
+    local into="$1" at="$2" _k _i width=1 cols=0 stacked=0 painted=0 dumb=0 rest="" back=0
+    shift 2
+    local -a choices=("$@")
+    local count=$(( $# / 2 ))
+    [[ ! -t 1 || "${TERM:-dumb}" == dumb ]] && dumb=1
+    read -r _ cols < <(stty size 2>/dev/null)
+    (( ${cols:-0} > 0 )) || cols=80
+    for (( _i = 0; _i < count; _i++ )); do
+        width=$(( width + ${#choices[_i*2]} + ${#choices[_i*2+1]} + 4 ))
+        [[ "${choices[$(( _i * 2 ))]}" == Enter ]] && rest=Enter
+        [[ "${choices[$(( _i * 2 ))]}" == Esc ]] && back=1
+    done
+    (( width > cols )) && stacked=1
+    while true; do
+        _ui_choose_paint
+        _ui_read_key _k || { printf '\n'; return 1; }
+        case "$_k" in
+            LEFT|UP)    (( at > 0 )) && at=$(( at - 1 )); continue ;;
+            RIGHT|DOWN) (( at < count - 1 )) && at=$(( at + 1 )); continue ;;
+            HOME)       at=0; continue ;;
+            END)        at=$(( count - 1 )); continue ;;
+            OTHER)      continue ;;
+            ENTER|' ')  _k="${choices[$(( at * 2 ))]}"; break ;;
+            ESC)        _k=Esc; break ;;
+        esac
+        for (( _i = 0; _i < count; _i++ )); do
+            if [[ "${_k,,}" == "${choices[$(( _i * 2 ))],,}" ]]; then
+                _k="${choices[$(( _i * 2 ))]}"; at=$_i
+                _ui_choose_paint
+                break 2
+            fi
+        done
+        [[ -n "$rest" ]] && { _k="$rest"; break; }
+        (( back )) && [[ "$_k" == [qQbB] ]] && { _k=Esc; break; }
+    done
+    printf '\n'
+    printf -v "$into" '%s' "$_k"
+}
+
 # ui_confirm QUESTION [DEFAULT]: single-keypress yes/no. DEFAULT is y or n
 # (n if omitted) and is what Enter picks; Esc means no. Sets REPLY to y or n and
 # returns 0 for yes. Reads a whole line when stdin is not a terminal.
 ui_confirm() {
-    local question="$1" default="${2:-n}" hint key answer _ui_c
-    [[ "$default" == y ]] && hint="Y/n" || hint="y/N"
-    printf '\n  %s%s%s %s %s[%s]%s ' "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "$question" "$UI_DIM" "$hint" "$COLOR_RESET"
+    local question="$1" default="${2:-n}" hint key answer
+    printf '\n  %s%s%s %s ' "$UI_ACCENT" "$UI_PROMPT" "$COLOR_RESET" "$question"
 
-    if [[ ! -t 0 ]]; then
-        IFS= read -r key || key=""
-        key="${key:0:1}"
-        [[ -z "$key" ]] && key="$default"
-    else
-        while true; do
-            IFS= read -rsn1 key || { key="$default"; break; }
-            case "$key" in
-                [yY]) key=y; break ;;
-                [nN]) key=n; break ;;
-                '')   key="$default"; break ;;
-                $'\033')
-                    # A lone Esc means no; anything longer is an arrow key, ignore it
-                    if IFS= read -rsn1 -t 0.05 _ui_c; then
-                        while IFS= read -rsn1 -t 0.05 _ui_c; do
-                            [[ "$_ui_c" == [A-Za-z~] ]] && break
-                        done
-                    else
-                        key=n; break
-                    fi
-                    ;;
-            esac
-        done
+    if [[ -t 0 ]]; then
+        printf '\n'
+        ui_choose key "$([[ "$default" == y ]] && echo 0 || echo 1)" Y yes N no || key="$default"
+        [[ "$key" == Y ]] && key=y
+        if [[ "$key" == y ]]; then REPLY=y; else REPLY=n; fi
+        [[ "$REPLY" == y ]]
+        return
     fi
 
+    [[ "$default" == y ]] && hint="Y/n" || hint="y/N"
+    printf '%s[%s]%s ' "$UI_DIM" "$hint" "$COLOR_RESET"
+    IFS= read -r key || key=""
+    key="${key:0:1}"
+    [[ -z "$key" ]] && key="$default"
     case "$key" in
         [yY]) answer=yes; REPLY=y ;;
         *)    answer=no;  REPLY=n ;;
@@ -730,23 +813,18 @@ ui_pause() {
 # ui_pause_next KEY LABEL COMMAND [KEY LABEL COMMAND ...]: like ui_pause, but offers what
 # makes sense next. COMMAND is a function name; it runs when its key is pressed.
 ui_pause_next() {
-    local key i line="" 
-    local -a a=("$@")
+    local key="" i line=""
+    local -a a=("$@") row=()
     printf '\n'
-    for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
-        if [[ -n "$UI_CHIP" ]]; then line+="${UI_CHIP} ${a[$i]} ${COLOR_RESET} ${a[$(( i + 1 ))]}   "
-        else line+="[${a[$i]}] ${a[$(( i + 1 ))]}   "; fi
-    done
-    printf '  %s%sany other key to continue%s ' "$line" "$UI_DIM" "$COLOR_RESET"
     if [[ -t 0 ]]; then
-        IFS= read -rsn1 key || true
-        if [[ "$key" == $'\033' ]]; then
-            while IFS= read -rsn1 -t 0.05 i; do [[ "$i" == [A-Za-z~] ]] && break; done
-        fi
+        for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do row+=("${a[$i]}" "${a[$(( i + 1 ))]}"); done
+        ui_choose key $(( ${#row[@]} / 2 )) "${row[@]}" Enter "continue" || key=""
     else
+        for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do line+="[${a[$i]}] ${a[$(( i + 1 ))]}   "; done
+        printf '  %s%sany other key to continue%s ' "$line" "$UI_DIM" "$COLOR_RESET"
         IFS= read -r key || true
+        printf '\n'
     fi
-    printf '\n'
     for (( i = 0; i + 2 < ${#a[@]}; i += 3 )); do
         if [[ -n "$key" && "${key,,}" == "${a[$i],,}" ]]; then "${a[$(( i + 2 ))]}"; return; fi
     done
